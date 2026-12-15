@@ -1,0 +1,17 @@
+{
+  "name": "the-deal-table",
+  "version": "1.0.0",
+  "description": "A single-player corporate raider game. Plain HTML, CSS and JavaScript: open index.html.",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "test": "node test/all.js",
+    "test:node": "node test/all.js",
+    "test:scorecard": "node test/scorecard.js",
+    "test:play": "node test/play.cjs",
+    "test:saves": "node test/saves.cjs"
+  },
+  "dependencies": {},
+  "devDependencies": {},
+  "//": "The node tests need nothing installed. test:play and test:saves drive Chromium and need Playwright installed on your machine (not listed here, so the game has no dependencies)."
+}
