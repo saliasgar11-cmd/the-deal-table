@@ -7,7 +7,7 @@
   const AUTO_MS = 900;        // a quiet desk lets time run after this pause
   const BEAT_MS = 220;        // input lock after a move, so a double press does not skip a result
   let G = null;
-  const ui = { emp: null, empFull: false, hold: null, sel: null, overlay: null, seenLog: 0, navShown: null, auto: null, last: '', lastKind: '', lock: 0, queue: [], dir: null, tab: 'market', q: '', sector: 'ALL', sort: 'mcap', pick: null, startNav: 0, sceneNav: 0 };
+  const ui = { emp: null, empFull: false, hold: null, sel: null, overlay: null, seenLog: 0, navShown: null, auto: null, last: '', lastKind: '', lock: 0, queue: [], dir: null, tab: 'market', q: '', sector: 'ALL', sort: 'mcap', pick: null, startNav: 0, sceneNav: 0, inboxOpen: false, saveWarn: false, copySave: false };
 
   // ---------- helpers ----------
   const $ = id => document.getElementById(id);
@@ -39,9 +39,9 @@
     return { html: '<b>' + esc(label) + '</b>' + (parts[0] ? '<em>' + esc(parts[0]) + '</em>' : '') + (why ? '<em class="why"> (' + esc(why) + ')</em>' : ''), tip: rest, label: label };
   }
   // share prices always read as two decimals; a company in distress may trade below 1.00 and is labelled
-  const px = c => c.price.toFixed(2) + (c.distress > 0 ? ' <i class="dtag" title="The company is in distress: it cannot cover its interest">distressed</i>' : '');
+  const px = c => c.price.toFixed(2) + (c.distress > 0 ? ' <i class="dtag" title="The company is in distress: it cannot cover its interest" data-info="The company is in distress: it cannot cover its interest">distressed</i>' : '');
 
-  function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(G)); } catch (e) { console.warn('save failed', e.message); } }
+  function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(G)); ui.saveWarn = false; } catch (e) { ui.saveWarn = true; } }
   // The stored game, parsed but not yet trusted: adopt() checks it and draws it before anything is kept.
   function load() {
     try { const raw = localStorage.getItem(SAVE_KEY); if (raw) { if (raw.length > D.SAVE.MAX_CHARS) return { why: 'the stored game is too large' }; return { s: JSON.parse(raw) }; } }
@@ -120,7 +120,7 @@
       '<div class="stat"><span>Loan / limit</span><b class="' + (G.loan > lim * 0.85 && G.loan > 0.05 ? 'down' : '') + '">' + fm(G.loan) + ' / ' + fm(lim) + '</b></div>' +
       '<div class="stat goal"><span>Goal ' + fm(D.GOAL) + ' &middot; ' + esc(gr.title) + '</span><span class="bar amber"><i style="width:' + goal * 100 + '%"></i></span></div>' +
       '<div class="grow"></div>' +
-      '<button data-act="overlay" data-o="market" title="Key: M">Market</button><button data-act="overlay" data-o="empire" title="Key: Y">Empire</button><button data-act="overlay" data-o="ledger" title="Key: L">Ledger</button><button data-act="overlay" data-o="menu">Menu</button>';
+      (ui.saveWarn ? '<span class="savewarn">Not saving ' + info('Your browser is blocking local storage. Download a save file from Menu to keep this run.', 'saving') + '</span>' : '') + '<button data-act="overlay" data-o="market" title="Key: M">Market</button><button data-act="overlay" data-o="empire" title="Key: Y">Empire</button><button data-act="overlay" data-o="ledger" title="Key: L">Ledger</button><button data-act="overlay" data-o="menu">Menu</button>';
   }
 
   function renderGoal() {
@@ -131,19 +131,40 @@
 
   // ---------- inbox ----------
   function renderInbox() {
-    const d = G.desk, over = D.isOver(G);
-    let h = '<h3>Inbox <span class="count">' + d.inbox.length + '</span></h3>';
-    if (!d.inbox.length) h += '<p class="empty dim">Nothing waiting. Time moves on its own until something needs you.</p>';
+    const d = G.desk, over = D.isOver(G), el = $('inbox');
+    if (!d.inbox.length) ui.inboxOpen = false;
+    let tiles = '';
     const cur = currentCard();
-    d.inbox.forEach((c, i) => {
+    d.inbox.forEach(c => {
       const k = KIND[c.kind] || ['', 'info'], left = c.due - G.t;
-      h += '<button class="tile ' + k[1] + (cur && cur.id === c.id && d.mode === 'desk' ? ' on' : '') + '" data-act="sel" data-id="' + c.id + '">' + face(c.from) +
+      tiles += '<button class="tile ' + k[1] + (cur && cur.id === c.id && d.mode === 'desk' ? ' on' : '') + '" data-act="sel" data-id="' + c.id + '">' + face(c.from) +
         '<span class="tt"><b>' + esc(c.title) + '</b><span class="dim">' + esc(c.from) + '</span></span><span class="due' + (left <= 1 ? ' hot' : '') + '">' + (left <= 0 ? 'now' : left + 'm') + '</span></button>';
     });
-    h += '<div class="inboxbtns">';
-    if (d.mode === 'desk' && !over) h += '<button class="go" data-act="advance" title="Key: Space">' + (d.inbox.length ? 'Let time run &rarr;' : 'Run time &rarr;') + '<kbd>Space</kbd></button>';
-    h += '</div>' + (d.inbox.length && d.mode === 'desk' ? '<p class="hint dim">Cards you ignore lapse at their deadline. Number keys pick an answer.</p>' : '');
-    $('inbox').innerHTML = h;
+    const runBtn = d.mode === 'desk' && !over ? '<button class="go" data-act="advance" title="Key: Space">' + (d.inbox.length ? 'Let time run &rarr;' : 'Run time &rarr;') + '<kbd>Space</kbd></button>' : '';
+    let h = '<h3>Inbox <span class="count">' + d.inbox.length + '</span></h3>';
+    h += '<div class="inboxbar phone-only">' +
+      '<button type="button" class="inbox-toggle" data-act="toggleinbox" aria-expanded="' + (ui.inboxOpen ? 'true' : 'false') + '">Inbox <span class="count">' + d.inbox.length + '</span>' + (d.inbox.length ? ' <span class="chev">&#9662;</span>' : '') + '</button>' +
+      '<div class="inboxbtns">' + runBtn + '</div></div>';
+    if (!d.inbox.length) h += '<p class="empty dim">Nothing waiting. Time moves on its own until something needs you.</p>';
+    h += '<div class="inbox-list">' + tiles + '</div>';
+    h += '<div class="inboxbtns">' + runBtn + '</div>' + (d.inbox.length && d.mode === 'desk' ? '<p class="hint dim">Cards you ignore lapse at their deadline. Number keys pick an answer.</p>' : '');
+    el.classList.toggle('open', !!ui.inboxOpen);
+    el.innerHTML = h;
+  }
+  function renderBottomNav() {
+    const nav = $('bottomnav'); if (!nav) return;
+    const cur = ui.overlay || 'desk';
+    const items = [
+      ['desk', 'Desk'],
+      ['holding', 'Holdings'],
+      ['market', 'Market'],
+      ['empire', 'Empire'],
+      ['ledger', 'Ledger']
+    ];
+    nav.innerHTML = items.map(([id, label]) => {
+      const on = cur === id;
+      return '<button type="button" class="' + (on ? 'active' : '') + '" data-act="nav" data-to="' + id + '"' + (on ? ' aria-current="page"' : '') + '>' + label + '</button>';
+    }).join('');
   }
   function currentCard() {
     const d = G.desk; if (!d.inbox.length) return null;
@@ -468,13 +489,16 @@
     const d = G.desk, st = d.stats;
     const br = D.BROKERS.map(b => { const r = d.brokers[b.id], n = nn(r.right) + nn(r.half) + nn(r.wrong); return '<tr><td><b>' + esc(b.name) + '</b><br><span class="dim">' + esc(b.firm) + '</span></td><td class="r">' + nn(r.right) + '</td><td class="r">' + nn(r.half) + '</td><td class="r">' + nn(r.wrong) + '</td><td class="r">' + nn(r.follows) + '</td><td>' + (n < 2 ? '<span class="dim">too early to say</span>' : nn(r.right) / n >= 0.6 ? '<b class="up">dependable</b>' : nn(r.wrong) / n >= 0.4 ? '<b class="down">unreliable</b>' : 'mixed') + '</td></tr>'; }).join('');
     const rv = D.RIVALS.map(n => { const r = d.rivals[n]; return '<tr><td><b>' + esc(n) + '</b><br><span class="dim">' + esc(D.RIVAL[n].tag) + '</span></td><td class="r">' + r.met + '</td><td class="r">' + r.beaten + '</td><td class="r">' + r.lost + '</td><td>' + (r.wary > 0 ? 'wary of your bluffs (' + r.wary + ')' : '') + '</td></tr>'; }).join('');
-    return '<h2>Ledger</h2><canvas id="chart" class="chart"></canvas><h3>Brokers</h3><table><thead><tr><th>Source</th><th>Right</th><th>Half</th><th>Wrong</th><th>Followed</th><th>Verdict</th></tr></thead><tbody>' + br + '</tbody></table>' +
-      '<h3>Rivals</h3><table><thead><tr><th>Raider</th><th>Met</th><th>Beaten</th><th>Lost to</th><th>Notes</th></tr></thead><tbody>' + rv + '</tbody></table>' +
-      '<h3>The cast</h3><table><thead><tr><th>Person</th><th>Role</th><th>Feeling</th></tr></thead><tbody>' + D.Story.relations(G).map(r => '<tr><td><b>' + esc(r.name) + '</b></td><td class="dim">' + esc(r.role) + '</td><td>' + esc(r.mood) + ' (' + (nn(r.rel) > 0 ? '+' : '') + nn(r.rel) + ')</td></tr>').join('') + '</tbody></table>' +
-      '<h3>Scorecard</h3><div class="facts big"><span>Duels <b>' + esc(st.duelsWon) + '</b>/' + (st.duelsWon + esc(st.duelsLost)) + '</span><span>Boards <b>' + esc(st.meetWon) + '</b>/' + (st.meetWon + esc(st.meetLost)) + '</span><span>Bank deals <b>' + esc(st.bankDeals) + '</b></span><span>Margin calls <b>' + esc(G.stats.marginCalls) + '</b></span><span>Words kept <b>' + esc(st.vowsKept || 0) + '</b>, broken <b>' + esc(st.vowsBroken) + '</b></span><span>Reputation <b>' + Math.round(G.rep) + '</b></span><span>Cards lapsed <b>' + esc(st.expired) + '</b></span></div>';
+    const trustRows = D.BROKERS.map(b => { const r = d.brokers[b.id], n = nn(r.right) + nn(r.half) + nn(r.wrong); return '<div class="trow"><span>' + esc(b.short) + '</span><span class="tbar">' + (n ? '<i class="r" style="flex:' + nn(r.right) + '"></i><i class="h" style="flex:' + nn(r.half) + '"></i><i class="w" style="flex:' + nn(r.wrong) + '"></i>' : '<i class="n" style="flex:1"></i>') + '</span><span class="dim">' + (n ? nn(r.right) + '/' + n : '?') + '</span></div>'; }).join('');
+    const logRows = d.log.slice(-7).reverse().map(l => '<li class="' + l.k + '">' + esc(l.text) + '</li>').join('');
+    const phoneSide = '<div class="phone-side"><h3>Trust ledger</h3>' + trustRows + '<h3>Desk log</h3><ul class="log">' + logRows + '</ul><div class="sidebtns"><button data-act="bankcall">Call the bank</button></div></div>';
+    return '<h2>Ledger</h2><canvas id="chart" class="chart"></canvas><h3>Brokers</h3><div class="tablewrap"><table><thead><tr><th>Source</th><th>Right</th><th>Half</th><th>Wrong</th><th>Followed</th><th>Verdict</th></tr></thead><tbody>' + br + '</tbody></table></div>' +
+      '<h3>Rivals</h3><div class="tablewrap"><table><thead><tr><th>Raider</th><th>Met</th><th>Beaten</th><th>Lost to</th><th>Notes</th></tr></thead><tbody>' + rv + '</tbody></table></div>' +
+      '<h3>The cast</h3><div class="tablewrap"><table><thead><tr><th>Person</th><th>Role</th><th>Feeling</th></tr></thead><tbody>' + D.Story.relations(G).map(r => '<tr><td><b>' + esc(r.name) + '</b></td><td class="dim">' + esc(r.role) + '</td><td>' + esc(r.mood) + ' (' + (nn(r.rel) > 0 ? '+' : '') + nn(r.rel) + ')</td></tr>').join('') + '</tbody></table></div>' +
+      '<h3>Scorecard</h3><div class="facts big"><span>Duels <b>' + esc(st.duelsWon) + '</b>/' + (st.duelsWon + esc(st.duelsLost)) + '</span><span>Boards <b>' + esc(st.meetWon) + '</b>/' + (st.meetWon + esc(st.meetLost)) + '</span><span>Bank deals <b>' + esc(st.bankDeals) + '</b></span><span>Margin calls <b>' + esc(G.stats.marginCalls) + '</b></span><span>Words kept <b>' + esc(st.vowsKept || 0) + '</b>, broken <b>' + esc(st.vowsBroken) + '</b></span><span>Reputation <b>' + Math.round(G.rep) + '</b></span><span>Cards lapsed <b>' + esc(st.expired) + '</b></span></div>' + phoneSide;
   }
   function ovMenu() {
-    return '<h2>Menu</h2><div class="menu"><button data-act="restart">New game</button><button data-act="download">Download save file</button><label class="filebtn">Load save file<input type="file" id="loadfile" accept=".json"></label></div>' +
+    return '<h2>Menu</h2><div class="menu"><button data-act="restart">New game</button><button class="phone-only" data-act="bankcall">Call the bank</button><button data-act="download">Download save file</button><label class="filebtn">Load save file<input type="file" id="loadfile" accept=".json"></label></div>' + (ui.copySave ? '<textarea class="copybox" readonly aria-label="Save data">' + esc(JSON.stringify(G)) + '</textarea>' : '') +
       '<h3>Keys</h3><p class="keys"><kbd>Space</kbd> let time run / continue &nbsp; <kbd>1</kbd>-<kbd>9</kbd> choose &nbsp; <kbd>J</kbd><kbd>K</kbd> move through the inbox &nbsp; <kbd>M</kbd> market &nbsp; <kbd>Y</kbd> empire &nbsp; <kbd>L</kbd> ledger &nbsp; <kbd>H</kbd> holdings &nbsp; <kbd>Esc</kbd> close.<br>Duel: <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> raise, <kbd>F</kbd> last and best, <kbd>B</kbd> bluff, <kbd>P</kbd> probe, <kbd>W</kbd> walk, <kbd>D</kbd> debt. Meeting: <kbd>1</kbd>-<kbd>5</kbd> director, <kbd>L</kbd> listen, <kbd>P J N G S C T R</kbd> arguments, <kbd>V</kbd> vote, <kbd>X</kbd> leave.</p><p class="dim">Seed ' + esc(G.seed) + '. The game saves after every move.</p>';
   }
   function drawLine(canvas, sets) {
@@ -491,7 +515,7 @@
 
   // ---------- render ----------
   function render() {
-    closeTipSafe(); renderTop(); renderGoal(); renderInbox(); renderStage(); renderSide(); renderOverlay();
+    closeTipSafe(); renderTop(); renderGoal(); renderInbox(); renderStage(); renderSide(); renderOverlay(); renderBottomNav();
     const ec = $('endchart'); if (ec) requestAnimationFrame(() => drawLine(ec, [{ data: G.navHist, color: '#f2b84b', log: true }]));
     document.body.dataset.mode = D.isOver(G) ? 'over' : G.desk.mode;
     scheduleAuto();
@@ -513,9 +537,10 @@
     const t = $('tip'); if (!t || !text) return;
     if (tipFor && tipFor !== anchor) tipFor.removeAttribute('aria-describedby');
     t.textContent = text; t.hidden = false; tipFor = anchor; anchor.setAttribute('aria-describedby', 'tip');
-    const vw = window.innerWidth, vh = window.innerHeight, r = (ref || anchor.closest('.cw') || anchor.parentElement || anchor).getBoundingClientRect(), b = anchor.getBoundingClientRect(), w = t.offsetWidth, h = t.offsetHeight;
-    let top = r.bottom + 6; if (top + h > vh - 8) top = r.top - h - 6; if (top < 8) top = Math.max(8, Math.min(vh - h - 8, b.bottom + 6));
-    t.style.left = Math.max(8, Math.min(vw - w - 8, b.left - 12)) + 'px'; t.style.top = top + 'px';
+    const vw = window.innerWidth, vh = window.innerHeight, nav = $('bottomnav'), navH = nav && nav.offsetHeight ? nav.offsetHeight : 0, maxY = vh - navH - 8;
+    const r = (ref || anchor.closest('.cw') || anchor.parentElement || anchor).getBoundingClientRect(), b = anchor.getBoundingClientRect(), w = t.offsetWidth, h = t.offsetHeight;
+    let top = r.bottom + 6; if (top + h > maxY) top = r.top - h - 6; if (top < 8) top = Math.max(8, Math.min(maxY - h, b.bottom + 6));
+    t.style.left = Math.max(8, Math.min(vw - w - 8, b.left - 12)) + 'px'; t.style.top = Math.max(8, Math.min(maxY - h, top)) + 'px';
   }
   const openTip = btn => showTip(btn, btn.dataset.tip, null);
   // a card or move that explains itself: the panel follows the one you hover or focus
@@ -527,11 +552,11 @@
   document.addEventListener('mouseover', ev => { const b = ev.target.closest && ev.target.closest('.i'); if (b && !tipPinned) openTip(b); });
   document.addEventListener('mouseout', ev => { const b = ev.target.closest && ev.target.closest('.i'); if (b && !tipPinned && document.activeElement !== b) closeTip(); });
   document.addEventListener('focusin', ev => { const b = ev.target.closest && ev.target.closest('.i'); if (b) openTip(b); });
-  document.addEventListener('focusout', ev => { const b = ev.target.closest && ev.target.closest('.i'); if (b) closeTip(); });
+  document.addEventListener('focusout', ev => { const b = ev.target.closest && ev.target.closest('.i'); if (b && !tipPinned) closeTip(); });
   document.addEventListener('click', ev => {
     const b = ev.target.closest && ev.target.closest('.i');
     if (b) { ev.preventDefault(); ev.stopPropagation(); if (tipFor === b && tipPinned) closeTip(); else { openTip(b); tipPinned = true; } return; }   // tap: open and stay until the next tap, Escape or blur
-    if (tipFor) closeTip();
+    if (tipFor) { const wasPinned = tipPinned; closeTip(); if (wasPinned) { ev.preventDefault(); ev.stopPropagation(); } }
   }, true);
   document.addEventListener('click', ev => {
     const el = ev.target.closest('[data-act]'); if (!el || el.getAttribute('aria-disabled') === 'true') { if (el && el.getAttribute('aria-disabled') === 'true' && el.title) toast(el.title, 'err'); return; }
@@ -554,7 +579,9 @@
   function act(a, ds) {
     const sc = G.desk.scene;
     switch (a) {
-      case 'sel': ui.sel = +ds.id; render(); break;
+      case 'sel': ui.sel = +ds.id; ui.inboxOpen = false; render(); break;
+      case 'toggleinbox': ui.inboxOpen = !ui.inboxOpen; renderInbox(); break;
+      case 'nav': ui.copySave = false; if (ds.to === 'desk') ui.overlay = null; else if (ds.to === 'holding') { ui.hold = null; ui.overlay = 'holding'; } else ui.overlay = ds.to; render(); break;
       case 'advance': move({ t: 'advance' }); break;
       case 'card': move({ t: 'card', id: +ds.id, o: ds.o }); break;
       case 'duel': {
@@ -566,9 +593,9 @@
       case 'listen': if (ui.dir == null) { toast('Pick a director first.', 'err'); break; } move({ t: 'meet', a: 'listen', dir: ui.dir }); break;
       case 'arg': if (ds.k === 'price') move({ t: 'meet', a: 'argue', dir: 0, arg: 'price' }); else if (ui.dir == null) toast('Pick a director first.', 'err'); else move({ t: 'meet', a: 'argue', dir: ui.dir, arg: ds.k }); break;
       case 'bank': move({ t: 'bank', a: ds.a }); break;
-      case 'bankcall': { const r = move({ t: 'bank' }); break; }
+      case 'bankcall': { ui.overlay = null; const r = move({ t: 'bank' }); if (!r || !r.ok) render(); break; }
       case 'close': move({ t: 'close' }); break;
-      case 'overlay': ui.overlay = ds.o || null; render(); break;
+      case 'overlay': ui.copySave = false; ui.overlay = ds.o || null; render(); break;
       case 'emp': ui.emp = ds.tk; ui.empFull = false; renderOverlay(); break;
       case 'empfull': ui.empFull = !ui.empFull; renderOverlay(); break;
       case 'holding': ui.hold = ds.tk; ui.overlay = 'holding'; render(); break;
@@ -579,7 +606,20 @@
       case 'sell': move({ t: 'sell', tk: ui.pick, frac: +ds.f }); break;
       case 'approach': { ui.overlay = null; const r = move({ t: 'approach', tk: ui.pick }); if (!r || !r.ok) { ui.overlay = 'market'; render(); } break; }
       case 'restart': if (D.isOver(G) || confirm('Start a new game? The current one is lost.')) { newGame(); } break;
-      case 'download': { const b = new Blob([JSON.stringify(G)], { type: 'application/json' }), u = URL.createObjectURL(b), l = document.createElement('a'); l.href = u; l.download = 'dealtable-save.json'; l.click(); URL.revokeObjectURL(u); break; }
+      case 'download': {
+        const text = JSON.stringify(G);
+        const b = new Blob([text], { type: 'application/json' });
+        if (window.navigator && window.navigator.standalone && typeof File !== 'undefined' && navigator.canShare) {
+          try {
+            const f = new File([b], 'dealtable-save.json', { type: 'application/json' });
+            if (navigator.canShare({ files: [f] })) { navigator.share({ files: [f], title: 'The Deal Table save' }).catch(() => { ui.copySave = true; renderOverlay(); }); break; }
+          } catch (e) { /* fall through to download */ }
+        }
+        try {
+          const u = URL.createObjectURL(b), l = document.createElement('a'); l.href = u; l.download = 'dealtable-save.json'; l.click(); URL.revokeObjectURL(u);
+        } catch (e) { ui.copySave = true; renderOverlay(); }
+        break;
+      }
     }
   }
   document.addEventListener('input', ev => { if (ev.target.id === 'mq') { ui.q = ev.target.value; const p = ev.target.selectionStart; renderOverlay(); const n = $('mq'); if (n) { n.focus(); n.setSelectionRange(p, p); } } });
@@ -637,5 +677,34 @@
     if (stored && stored.s) { why = adopt(stored.s); }
     if (!stored || why) { G = null; try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* storage may be blocked */ } newGame(); if (why) toast('Your saved game could not be loaded (' + why + '). A new game has started.', 'err'); }
   }
+
+  // ---------- offline service worker (http/https only; silent on file://) ----------
+  (function initSW() {
+    if (!('serviceWorker' in navigator)) return;
+    if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
+    let refreshing = false;
+    function showUpdate(worker) {
+      const bar = $('updatebar'); if (!bar || !worker) return;
+      bar.hidden = false;
+      bar.innerHTML = '<span>New version ready.</span><button type="button" class="upbtn" id="sw-update">Update</button><button type="button" class="upx" id="sw-dismiss" aria-label="Dismiss">&times;</button>';
+      const up = $('sw-update'), dx = $('sw-dismiss');
+      if (up) up.addEventListener('click', () => { up.disabled = true; worker.postMessage({ type: 'SKIP_WAITING' }); });
+      if (dx) dx.addEventListener('click', () => { bar.hidden = true; });
+    }
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (refreshing) return;
+      refreshing = true;
+      location.reload();
+    });
+    navigator.serviceWorker.register('./sw.js', { scope: './' }).then(reg => {
+      if (reg.waiting && navigator.serviceWorker.controller) showUpdate(reg.waiting);
+      reg.addEventListener('updatefound', () => {
+        const w = reg.installing; if (!w) return;
+        w.addEventListener('statechange', () => {
+          if (w.state === 'installed' && navigator.serviceWorker.controller) showUpdate(w);
+        });
+      });
+    }).catch(() => { /* keep quiet if registration is unavailable */ });
+  })();
   window.__dealtable = { get state() { return G; }, newGame: newGame, move: move };
 })();
