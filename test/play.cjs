@@ -12,7 +12,7 @@ const SETTLE = 90;                    // ms after a click; the game locks input 
 const MAX_STEPS = 4000;
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
   const ctx = await browser.newContext({ viewport: { width: 1366, height: 860 }, reducedMotion: 'reduce' });  // no animations: clicks do not wait for them and shots are never caught mid-fade
   const page = await ctx.newPage();
   await page.addInitScript(seed => { Date.now = () => seed; }, SEED);

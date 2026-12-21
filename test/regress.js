@@ -186,12 +186,12 @@ for (let seed = 1; seed <= 6; seed++) {
     ok('R12a all five openers arrive, seed ' + seed, Object.keys(seen.open).length === 5, JSON.stringify(seen.open));
     ok('R12b all five closers arrive, seed ' + seed, Object.keys(seen.close).length === 5, JSON.stringify(seen.close));
     ok('R12c the opener of chapter n comes at month 24(n-1), seed ' + seed, [0, 1, 2, 3, 4].every(i => seen.open['open' + i] === 24 * i), JSON.stringify(seen.open));
-    ok('R12d the crunch has begun by month 48 (forced if the market had not done it), seed ' + seed, crunchAt != null && crunchAt <= 48, crunchAt + '');
+    ok('R12d a major macro shock triggers within months 30..84, seed ' + seed, s.desk.macro && s.desk.macro.triggered && s.desk.macro.triggeredAt >= 30 && s.desk.macro.triggeredAt <= 84, JSON.stringify(s.desk.macro));
   }
 }
 // R13 Brannock: her board cannot be won without kept promises, and a broken one costs the vote
 {
-  const votes = (kept, broken) => { let tot = 0, n = 0; for (let seed = 1; seed <= 24; seed++) { const s = D.newGame(900 + seed); advanceTo(s, 26); s.cash = 600; s.desk.stats.vowsKept = kept; s.desk.stats.vowsBroken = broken; const b = E.co(s, 'BRAN'); b.bidCool = 0; s.desk.inbox = []; const r = D.startMeeting(s, 'BRAN', 'approach'); if (!r.ok) continue; D.act(s, { t: 'meet', a: 'prem', v: 0.4 }); tot += D.meetVotes(s.desk.scene); n++; } return tot / n; };
+  const votes = (kept, broken) => { let tot = 0, n = 0; for (let seed = 1; seed <= 24; seed++) { const s = D.newGame(900 + seed); advanceTo(s, 26); s.cash = 600; s.desk.stats.vowsKept = kept; s.desk.stats.vowsBroken = broken; if (!E.co(s, 'BRAN')) E.addCompany(s, { tk: 'BRAN', name: 'Brannock Steelworks', sec: 'IND', cap: 40, lev: 1.2, growth: 0.02, quality: 0.7, payout: 0.4, defence: 0.28 }); const b = E.co(s, 'BRAN'); b.bidCool = 0; s.desk.inbox = []; const r = D.startMeeting(s, 'BRAN', 'approach'); if (!r.ok) continue; D.act(s, { t: 'meet', a: 'prem', v: 0.4 }); tot += D.meetVotes(s.desk.scene); n++; } return tot / n; };
   const v0 = votes(0, 0), v3 = votes(3, 0), v3b = votes(3, 1);
   ok('R13a with no kept promise Brannock\'s board votes no (avg votes < 1.5)', v0 < 1.5, v0.toFixed(2));
   ok('R13b with three kept promises the board votes yes (avg votes >= 3)', v3 >= 3, v3.toFixed(2));
@@ -368,5 +368,103 @@ const nonExit = mv => mv.filter(m => !(m.a === 'walk' || m.a === 'leave'));
   s.desk.stats.duelsWon = 1; D.startDuel(s, c.tk, 'Aurelio Kest', c.price * 1.1); D.act(s, { t: 'duel', a: 'walk' });
   ok('R25 a shortlist card whose only company was taken by a rival is gone at once', !s.desk.inbox.some(x => x.kind === 'scan'), JSON.stringify(s.desk.inbox.map(x => x.kind)));
 }
+
+// R26 modular arc diversity across 50 seeds: >=8 distinct arcs, 0 duplicates, avg pairwise Jaccard <= 0.65
+{
+  const slates = [], allArcs = new Set(); let dups = 0;
+  for (let i = 0; i < 50; i++) {
+    const s = D.newGame(6000 + i * 7);
+    const plan = (s.desk.arcs && s.desk.arcs.plan) || [];
+    const set = new Set(plan);
+    if (set.size !== plan.length) dups++;
+    plan.forEach(a => allArcs.add(a));
+    slates.push(set);
+  }
+  let jSum = 0, jPairs = 0;
+  for (let i = 0; i < slates.length; i++) for (let j = i + 1; j < slates.length; j++) {
+    let inter = 0; slates[i].forEach(x => { if (slates[j].has(x)) inter++; });
+    const uni = slates[i].size + slates[j].size - inter;
+    jSum += uni ? inter / uni : 0; jPairs++;
+  }
+  const avgJ = jSum / jPairs;
+  ok('R26a >=8 distinct arcs appear across 50 seeds', allArcs.size >= 8, allArcs.size + '');
+  ok('R26b zero duplicate arcs in any run', dups === 0, dups + '');
+  ok('R26c average pairwise Jaccard arc overlap <= 0.65', avgJ <= 0.65, avgJ.toFixed(3));
+}
+// R27 macro shock variance across 100 seeds: 100% in 30..84, all 4 archetypes >=15%, no single month >15%
+{
+  const types = {}, months = {}; let okWin = 0;
+  for (let i = 0; i < 100; i++) {
+    const s = D.newGame(7100 + i * 11);
+    const m = s.desk.macro;
+    if (m && m.primaryAt >= 30 && m.primaryAt <= 84) okWin++;
+    if (m) { types[m.primary] = (types[m.primary] || 0) + 1; months[m.primaryAt] = (months[m.primaryAt] || 0) + 1; }
+  }
+  const maxMo = Math.max(...Object.values(months));
+  ok('R27a 100% of seeds schedule primary shock in months 30..84', okWin === 100, okWin + '');
+  ok('R27b all 4 macro archetypes occur >= 15% across 100 seeds', ['crunch', 'rate_spike', 'sector_bust', 'liquidity_freeze'].every(k => (types[k] || 0) >= 15), JSON.stringify(types));
+  ok('R27c no single month accounts for >15% of primary shock starts', maxMo <= 15, maxMo + '');
+}
+// R28 choice reactivity: same seed across raider, saint, abuser produces distinct epilogue lines across >=4 of 8 cast
+{
+  const seed = 8201;
+  const rR = playGame(seed, 'raider', { cheap: true }).s.desk.ending.people;
+  const rS = playGame(seed, 'saint', { cheap: true }).s.desk.ending.people;
+  const rA = playGame(seed, 'abuser', { cheap: true }).s.desk.ending.people;
+  let diff = 0;
+  for (let i = 0; i < 8; i++) {
+    if (new Set([rR[i].line, rS[i].line, rA[i].line]).size >= 2) diff++;
+  }
+  ok('R28 same seed across raider/saint/abuser yields distinct epilogue reactions for >=4 cast', diff >= 4, diff + '/8');
+}
+// R29 systemic modifiers & 3 named collisions
+{
+  const s = withBook(D.newGame(8301));
+  D.startBank(s); const baseAdj = s.desk.scene.adj, baseTrig = s.desk.scene.trig;
+  D.act(s, { t: 'bank', a: 'leave' }); D.act(s, { t: 'close' });
+  S.setMod(s, 'bankTight', { v: 0.008, until: s.t + 12, src: 'rate_shock' });
+  s.desk.lastBank = -99;
+  D.startBank(s);
+  ok('R29a bankTight raises Quist rate, tightens covenant, and explains why', s.desk.scene.adj > baseAdj && s.desk.scene.trig < baseTrig && s.desk.scene.why.some(w => /rate shock/.test(w)), JSON.stringify(s.desk.scene.why));
+  // Collision 1: rate shock + rival bid card shows modifier text
+  D.act(s, { t: 'bank', a: 'leave' }); D.act(s, { t: 'close' });
+  const c = s.cos.find(x => !x.story); const rc = D.rivalCard(s, c, 'Aurelio Kest', c.price * 1.15, true);
+  ok('R29b rate shock + rival bid displays tight-credit modifier on card', /rate shock/i.test(rc.text), rc.text);
+  // Collision 2: credit crunch + Abara heat escalation
+  S.setMod(s, 'bankTight', { v: 0.006, until: s.t + 10, src: 'credit_crunch' });
+  s.desk.heat = 28; const h0 = s.desk.heat; S.tick(s);
+  ok('R29c credit crunch + high heat accelerates Abara regulator heat', s.desk.heat > h0, h0 + ' -> ' + s.desk.heat);
+  // Collision 3: sector bust + Brannock founder arc changes cash terms visibly
+  if (!E.co(s, 'BRAN')) E.addCompany(s, { tk: 'BRAN', name: 'Brannock Steelworks', sec: 'IND', cap: 40, lev: 1.2, growth: 0.02, quality: 0.7, payout: 0.4, defence: 0.28 });
+  S.setMod(s, 'sectorHit', { sec: 'IND', v: -0.06, until: s.t + 10, src: 'sector_bust' });
+  const bc = S.SCENES['brannock-crash'].make(s);
+  ok('R29d sector bust + Brannock arc reflects Industrials contagion on card', bc && bc.data.hitInd && /contagion/i.test(bc.text), bc && bc.text);
+}
+// R30 legacy pre-refactor mid-run v3 save upgrades cleanly without touching s.rs and plays to month 120
+{
+  const s = D.newGame(8401); advanceTo(s, 45);
+  const legacy = clone(s);
+  delete legacy.sectorShock; delete legacy.desk.arcs; delete legacy.desk.macro; delete legacy.desk.chMeta; delete legacy.desk.director; delete legacy.desk.mods; delete legacy.desk.sinks;
+  const rsBefore = legacy.rs;
+  E.upgrade(legacy); S.upgrade(legacy);
+  ok('R30a legacy v3 upgrade preserves s.rs', legacy.rs === rsBefore, legacy.rs + ' vs ' + rsBefore);
+  ok('R30b legacy v3 save passes validateSave after upgrade', D.validateSave(legacy) === null, String(D.validateSave(legacy)));
+  advanceTo(legacy, 120);
+  ok('R30c upgraded legacy mid-run save completes cleanly to month 120', D.isOver(legacy) && legacy.desk.ending && legacy.desk.ending.people.length === 8);
+}
+// R31 replay any committed rat-swarm regression seeds
+{
+  const fs = require('fs'), path = require('path');
+  const fpath = path.join(__dirname, 'rat-seeds.json');
+  const seeds = fs.existsSync(fpath) ? JSON.parse(fs.readFileSync(fpath, 'utf8')) : [];
+  let bad = 0;
+  for (const item of seeds) {
+    if (!item || !item.seed) continue;
+    const r = playGame(item.seed, BOTS[item.bot] ? item.bot : 'raider', { cheap: true });
+    if (r.errs.length || D.validateSave(r.s) !== null) bad++;
+  }
+  ok('R31 all committed rat-seeds.json regressions pass (' + seeds.length + ' seeds)', bad === 0, bad + ' failed');
+}
+
 console.log('regression checks passed: ' + pass + ', failed: ' + fails.length);
 if (fails.length) { fails.slice(0, 20).forEach(f => console.log(' - ' + f)); process.exit(1); }

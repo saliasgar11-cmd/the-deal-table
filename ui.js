@@ -54,7 +54,7 @@
     const why = D.validateSave(obj); if (why) return why;
     const prev = G, keep = { seen: ui.seenLog, nav: ui.navShown, overlay: ui.overlay, sel: ui.sel, pick: ui.pick, dir: ui.dir, hold: ui.hold };
     try {
-      G = E.upgrade(obj); ui.overlay = null; ui.sel = null; ui.pick = null; ui.dir = null; ui.hold = null; ui.seenLog = G.desk.logN; ui.navShown = E.nav(G);
+      G = D.Story.upgrade(E.upgrade(obj)); ui.overlay = null; ui.sel = null; ui.pick = null; ui.dir = null; ui.hold = null; ui.seenLog = G.desk.logN; ui.navShown = E.nav(G);
       render(); D.moves(G);
     } catch (e) {
       G = prev; Object.assign(ui, { seenLog: keep.seen, navShown: keep.nav, overlay: keep.overlay, sel: keep.sel, pick: keep.pick, dir: keep.dir, hold: keep.hold });
@@ -124,7 +124,7 @@
   }
 
   function renderGoal() {
-    const S = D.Story, ch = G.desk.ch, g = S.goal(G, ch), cp = S.CHAPTERS[ch];
+    const S = D.Story, ch = G.desk.ch, g = S.goal(G, ch), cp = S.chapterOf(G, ch);
     $('goalbar').innerHTML = '<span class="chap"><b>Chapter ' + (ch + 1) + ' of ' + S.CHAPTERS.length + '</b> ' + esc(cp.title) + ' <span class="dim">' + esc(cp.years) + '</span></span><span class="goaltext">Goal: ' + esc(g.text) + '</span>' +
       g.items.map(i => '<span class="gitem ' + (i.ok ? 'ok' : '') + '">' + (i.ok ? '&#10003; ' : '&#9675; ') + esc(i.label) + ' <b>' + esc(i.have) + '</b></span>').join('');
   }
@@ -340,7 +340,7 @@
     const S = D.Story, g = D.grade(G), n = E.nav(G), st = G.desk.stats, e = G.desk.ending || S.endingOf(G), tone = e.tone;
     const stamp = e.id === 'wiped' ? 'BANKRUPT' : g.won ? 'GOAL MET' : 'FINAL';
     const goalLine = e.id === 'wiped' ? 'The bank called the loan and there was nothing left to sell.' : g.won ? 'You beat the ' + fm(D.GOAL) + ' goal.' : 'The goal was ' + fm(D.GOAL) + '. You finished ' + fm(D.GOAL - n) + ' short.';
-    const chap = S.CHAPTERS.map((c, i) => '<li class="' + (e.goals[i] ? 'ok' : 'miss') + '"><b>' + (e.goals[i] ? '&#10003;' : '&#10007;') + '</b> ' + esc(c.title) + '<span class="dim"> ' + esc(c.years) + '</span></li>').join('');
+    const chap = S.CHAPTERS.map((c, i) => { const cm = S.chapterOf(G, i); return '<li class="' + (e.goals[i] ? 'ok' : 'miss') + '"><b>' + (e.goals[i] ? '&#10003;' : '&#10007;') + '</b> ' + esc(cm.title) + '<span class="dim"> ' + esc(cm.years) + '</span></li>'; }).join('');
     const ppl = e.people.map(p => '<div class="person ' + (p.rel >= 1 ? 'warm' : p.rel <= -1 ? 'cold' : '') + '">' + face(p.name) + '<div><b>' + esc(p.name) + '</b> <span class="mood2">' + esc(p.mood) + '</span><br><span class="dim">' + esc(p.line) + '</span></div></div>').join('');
     const decs = e.decisions.length ? e.decisions.map(x => '<li><span class="dim">' + when(x.t) + '</span> ' + esc(x.text) + '</li>').join('') : '<li class="dim">You made no decision that anyone will remember.</li>';
     return '<section class="scene ending ' + (g.won ? 'won' : e.id === 'wiped' || e.id === 'disgraced' ? 'lost' : 'flat') + '"><div class="stamp">' + stamp + '</div><h2>' + esc(e.title) + '</h2><p class="body">' + esc(e.blurb) + '</p>' + (e.epilogue ? '<p class="body epilogue">' + esc(e.epilogue) + '</p>' : '') +

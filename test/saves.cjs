@@ -73,7 +73,7 @@ function loadPlaywright() { try { return require('playwright'); } catch (e) { re
   const { chromium } = loadPlaywright();
   const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'dealtable-saves-')), ROOT = path.resolve(__dirname, '..'), URL = 'file://' + path.join(ROOT, 'index.html');
   const write = (name, obj) => { const f = path.join(TMP, name + '.json'); fs.writeFileSync(f, typeof obj === 'string' ? obj : JSON.stringify(obj)); return f; };
-  const browser = await chromium.launch(), ctx = await browser.newContext({ viewport: { width: 1366, height: 860 }, reducedMotion: 'reduce' }), page = await ctx.newPage();
+  const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}), ctx = await browser.newContext({ viewport: { width: 1366, height: 860 }, reducedMotion: 'reduce' }), page = await ctx.newPage();
   const errors = []; page.on('pageerror', e => errors.push(e.message)); page.on('dialog', d => { errors.push('DIALOG ' + d.message()); d.dismiss(); });
   const boot = async () => { await page.goto(URL); await page.waitForSelector('#stage', { timeout: 8000 }); await page.waitForTimeout(150); };
   const probe = () => Promise.race([page.evaluate(() => ({ pwn: !!window.__pwn, injected: document.querySelectorAll('img[src="x"], svg[onload], [onerror]').length, menu: !!document.querySelector('[data-o=menu]'), stage: document.getElementById('stage').innerHTML.length, seed: window.__dealtable && window.__dealtable.state.seed })), new Promise((_, rej) => setTimeout(() => rej(new Error('PAGE HUNG')), 8000))]);

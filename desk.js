@@ -172,6 +172,8 @@
     const d = D(s); card.id = d.nextId++; card.born = s.t; if (front) d.inbox.unshift(card); else d.inbox.push(card); d.lastCardT = s.t; d.cardsMade++;
     d.kinds[card.kind] = (d.kinds[card.kind] || 0) + 1;
     if (!card.coach) { const c = Story.coach(s, card.kind === 'bankCall' ? 'bank' : card.kind); if (c) card.coach = c; }
+    if (['story', 'chapter', 'tip', 'scan', 'knight', 'distress', 'rival', 'bankCall', 'tape'].includes(card.kind)) Story.noteDecision(s);
+    if (card.kind === 'scan' || card.kind === 'knight' || card.kind === 'distress' || (card.kind === 'tip' && card.data && card.data.truth !== 'false' && s.cash >= 0.3)) Story.noteFairOpening(s);
     return card;
   }
   function fuse(s, due, kind, tk, data) { D(s).fuses.push({ due: due, kind: kind, tk: tk, data: data || {} }); }
@@ -189,7 +191,7 @@
     d.tipped = d.tipped || {}; d.tipped[c.tk] = (d.tipped[c.tk] || 0) + 1;
     const claim = r2((o.first ? U(s, 0.16, 0.20) : U(s, 0.10, 0.20)) * b.big);
     const hot = heat(s);
-    let pT = clamp(b.pTrue + (bid === 'farrow' ? 0.04 * d.rel.farrow : 0) - 0.01 * rec.follows - 0.1 * Math.max(0, hot) + 0.07 * Math.max(0, -hot) + 0.08 * Math.min(d.streak, T.PITY_MAX), 0.1, 0.9);
+    let pT = clamp(b.pTrue + (bid === 'farrow' ? 0.04 * d.rel.farrow : 0) - 0.01 * rec.follows - 0.1 * Math.max(0, hot) + 0.07 * Math.max(0, -hot) + 0.08 * Math.min(d.streak, T.PITY_MAX) + (o.pity ? 0.18 : 0), 0.1, 0.9);
     const x = rnd(s);
     const truth = o.truth || (x < pT ? 'true' : x < pT + b.pHalf ? 'half' : 'false');
     const days = T.TIP_DELAY[0] + Math.floor(rnd(s) * (T.TIP_DELAY[1] - T.TIP_DELAY[0] + 1));
@@ -240,7 +242,7 @@
     if (!pool.length) return null;
     const c = pick(s, pool), r = pick(s, RIVALS);
     return { kind: 'knight', tk: c.tk, title: 'A founder asks for help', from: 'Founder of ' + c.name, due: s.t + 3,
-      text: 'The founder of ' + c.name + ' calls: "' + r + ' is circling us. I would rather sell to someone who will keep the lights on. Talk to my board before he does."',
+      text: V.pick(s, 'knight.text', { co: c.name, rival: r }),
       data: { rival: r }, opts: [['meet', 'Meet the board (friendly room)|Opens a board meeting. The founder is on your side. No cost until you name a price.'], ['pass', 'Decline|Costs nothing now. ' + r + ' will most likely take the company.']] };
   }
   function makeDistress(s) {
@@ -266,8 +268,10 @@
   function buildRivalCard(s, c, r, px, mine) {
     c.undist = c.undist > 0 ? c.undist : c.price;
     c.price = r2(px * 0.96);
+    const bt = Story.getMod(s, 'bankTight'), ra = Story.getMod(s, 'rivalAggro');
+    const modLine = bt ? ' Tight credit (' + bt.src.replace(/_/g, ' ') + ') makes debt financing harder.' : (ra && ra.v > 0 ? ' Rivals are pressing harder across the street.' : '');
     const card = { kind: 'rival', tk: c.tk, title: r + ' is making a move', from: r, due: s.t + 2,
-      text: r + ' has tabled ' + px.toFixed(2) + ' a share for ' + c.name + (mine ? ', where you hold shares' : '') + '. A note comes with it: "' + pick(s, ['My number is on the table. Yours had better be higher.', 'You are welcome to watch.', 'I hear you like small ones. So do I.', 'Bring a bigger cheque.']) + '"',
+      text: r + ' has tabled ' + px.toFixed(2) + ' a share for ' + c.name + (mine ? ', where you hold shares' : '') + '. A note comes with it: "' + pick(s, ['My number is on the table. Yours had better be higher.', 'You are welcome to watch.', 'I hear you like small ones. So do I.', 'Bring a bigger cheque.']) + '"' + modLine,
       data: { rival: r, px: px, mine: mine, under: c.undist }, opts: [] };
     if (mine) card.def = 'wait';
     rivalOpts(s, card, c);
@@ -339,7 +343,12 @@
   function generate(s) {
     const d = D(s); if (d.inbox.length >= T.MAX_INBOX) return;
     const gap = s.t - d.lastCardT, hot = heat(s);
-    if (!(gap >= T.FORCE_GAP || rnd(s) < T.CARD_CHANCE)) return;
+    const mustDecide = Story.needsDecision(s), mustOpen = Story.needsPityOpening(s);
+    if (!(gap >= T.FORCE_GAP || mustDecide || mustOpen || rnd(s) < T.CARD_CHANCE)) return;
+    if (mustOpen && !d.inbox.some(c => c.kind === 'scan' || c.kind === 'tip')) {
+      const fair = makeScan(s) || (s.cash >= 0.3 ? makeTip(s, { pity: true }) : null);
+      if (fair) { addCard(s, fair); return; }
+    }
     const pend = k => d.inbox.some(c => c.kind === k);
     const noCtrl = !s.cos.some(c => E.controlled(s, c));
     const w = {
@@ -347,7 +356,7 @@
       scan: pend('scan') ? 0 : (noCtrl ? 2.4 : 1.8) * (s.cash > 4 ? 1 : 0.3),
       knight: pend('knight') ? 0 : 1.1 * (1 + Math.max(0, -hot)),
       distress: pend('distress') ? 0 : 0.9,
-      rival: pend('rival') ? 0 : 1.5 + 1.5 * Math.max(0, hot),
+      rival: pend('rival') ? 0 : (1.5 + 1.5 * Math.max(0, hot)) * clamp(1 + ((Story.getMod(s, 'rivalAggro') || {}).v || 0), 0.5, 1.8),
       bankCall: pend('bankCall') ? 0 : 0.6,
     };
     let tot = 0; KIND_ORDER.forEach(k => { tot += w[k]; });
@@ -359,7 +368,7 @@
       tot -= w[kind]; w[kind] = 0;
     }
     // never leave the desk empty for long: fall back to a tip, which can almost always be made
-    if (gap >= T.FORCE_GAP && !d.inbox.length) addCard(s, makeScan(s) || makeTip(s));
+    if ((gap >= T.FORCE_GAP || mustDecide) && !d.inbox.length) addCard(s, makeScan(s) || makeTip(s, mustOpen ? { pity: true } : {}));
   }
 
   function cardCan(s, card, o) {
@@ -501,14 +510,17 @@
     if (k === 'buyer') {
       if (!c) return { ok: true, msg: '' };
       if (o === 'pay') { E.payFromCompany(c, 0.03 * c.rev); return { ok: true, msg: V.pick(s, 'res.settle', { amt: money(0.03 * c.rev) }) }; }
-      if (rnd(s) < 0.5) return { ok: true, msg: 'You fight and win. Nothing to pay.', good: true };
-      c.rev *= 0.95; E.payFromCompany(c, 0.01 * c.rev); return { ok: true, msg: 'You fight and lose. Revenue and legal fees hurt.', bad: true };
+      const pWin = clamp(0.45 + 0.004 * (s.rep - 50), 0.40, 0.65);
+      if (rnd(s) < pWin) return { ok: true, msg: 'You fight and win. Nothing to pay.', good: true };
+      const revHit = s.rep >= 65 ? 0.97 : 0.95;
+      c.rev *= revHit; E.payFromCompany(c, 0.01 * c.rev); return { ok: true, msg: 'You fight and lose. Revenue and legal fees hurt.', bad: true };
     }
     return { ok: false, msg: 'Unknown card.' };
   }
 
   function rivalTake(s, tk, rv, text, px) {
     const c = E.co(s, tk); if (!c) return;
+    if (E.controlled(s, c)) Story.noteSevere(s);
     const p = px || (c.undist > 0 ? c.undist : c.price) * 1.25;
     E.rivalTakesPrivate(s, tk, rv, p);
     note(s, 'bad', text);
@@ -577,7 +589,7 @@
       if (REG[s.reg].down || c.debt > 4 * Math.max(E.ebit(c), 0.01)) addCard(s, { kind: 'lenders', tk: c.tk, title: 'Lenders at ' + c.name, from: 'The lenders', due: s.t + 2, text: V.pick(s, 'lenders.text', { co: c.name, debt: money(c.debt) }), data: { amt: f.data.amt }, opts: [['inject', 'Inject ' + money(Math.min(s.cash * 0.9, f.data.amt)) + ' of your own cash|Debt falls by that much and the lenders stand down.'], ['sellDiv', 'Force a sale of a division|Revenue falls a fifth, debt falls, shares dip 3%.'], ['ignore', 'Ignore them|Free now. The shares fall 10% and distress rises.']] });
       else note(s, 'good', 'The lenders at ' + c.name + ' check the numbers and relax. The debt held.');
     }
-    if (f.kind === 'buyer') addCard(s, { kind: 'buyer', tk: c.tk, title: 'The buyer of your division is suing', from: 'Legal', due: s.t + 2, text: V.pick(s, 'buyer.text', { cost: money(0.03 * c.rev) }), data: {}, opts: [['pay', 'Settle for ' + money(0.03 * c.rev) + '|Costs the company that amount. Done.'], ['fight', 'Fight it: coin toss|Half the time you pay nothing. Otherwise revenue falls 5% and legal fees follow.']] });
+    if (f.kind === 'buyer') addCard(s, { kind: 'buyer', tk: c.tk, title: 'The buyer of your division is suing', from: 'Legal', due: s.t + 2, text: V.pick(s, 'buyer.text', { cost: money(0.03 * c.rev) }), data: {}, opts: [['pay', 'Settle for ' + money(0.03 * c.rev) + '|Costs the company that amount. Done.'], ['fight', 'Fight it in court|' + Math.round(clamp(0.45 + 0.004 * (s.rep - 50), 0.40, 0.65) * 100) + '% chance you pay nothing (higher with clean reputation). Otherwise revenue falls ' + (s.rep >= 65 ? '3%' : '5%') + ' plus legal fees.']] });
   }
 
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -1123,6 +1135,30 @@
           if (!isInt(sc.maxRounds, 1, SAVE.MAX_BANK_ROUNDS) || !isInt(sc.round, 1, SAVE.MAX_BANK_ROUNDS + 1) || !isInt(sc.patience, 0, 5)) return 'a bank scene with bad round counts';
           if (![sc.room, sc.amt, sc.adj, sc.trig, sc.fee].every(x => typeof x === 'number')) return 'a bank scene with bad terms';
         }
+      }
+      if (s.sectorShock !== undefined && s.sectorShock !== null) {
+        const ss = s.sectorShock;
+        if (!isObj(ss) || typeof ss.sec !== 'string' || typeof ss.until !== 'number' || typeof ss.gDelta !== 'number' || typeof ss.mDelta !== 'number') return 'bad sector shock data';
+      }
+      if (d.chMeta !== undefined) {
+        if (!Array.isArray(d.chMeta) || d.chMeta.length !== SAVE.CHAPTERS || !d.chMeta.every(m => isObj(m) && typeof m.title === 'string' && typeof m.years === 'string')) return 'bad chapter metadata';
+      }
+      if (d.director !== undefined) {
+        const dr = d.director;
+        if (!isObj(dr) || typeof dr.tension !== 'number' || dr.tension < 0 || dr.tension > 1 || typeof dr.phase !== 'string') return 'bad director state';
+      }
+      if (d.mods !== undefined) {
+        if (!isObj(d.mods)) return 'bad modifier state';
+        for (const mk of ['bankTight', 'rivalAggro', 'heatDrift', 'sectorHit']) {
+          const mv = d.mods[mk];
+          if (mv !== null && mv !== undefined && (!isObj(mv) || typeof mv.until !== 'number' || (mv.v !== undefined && typeof mv.v !== 'number'))) return 'bad modifier ' + mk;
+        }
+      }
+      if (d.arcs !== undefined) {
+        if (!isObj(d.arcs) || !Array.isArray(d.arcs.plan) || !isObj(d.arcs.active) || !isObj(d.arcs.done)) return 'bad arc state';
+      }
+      if (d.macro !== undefined) {
+        if (!isObj(d.macro) || typeof d.macro.primary !== 'string' || typeof d.macro.primaryAt !== 'number') return 'bad macro state';
       }
       return null;
     } catch (e) { return 'unreadable (' + String(e && e.message).slice(0, 60) + ')'; }

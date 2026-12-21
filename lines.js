@@ -317,6 +317,9 @@ No price named. You gather your things and go.
 You step back from the table without an offer.`);
   pool('meet.listen', `{name} ({role}) says what matters: {care}.
 {name}, the {role}, tells you plainly: {care}.
+{name} ({role}) lays it out on the table: {care}.
+{name}, sitting as {role}, speaks first: {care}.
+As {role}, {name} cares about one thing: {care}.
 Asked directly, {name} ({role}) says: {care}.
 {name} ({role}) leans back. "What I care about is {care}."
 {name}, the {role}, wants one thing above the rest: {care}.
@@ -745,5 +748,159 @@ Time ran out on "{title}".
 "{title}" lapses unanswered.
 No answer came for "{title}". It lapsed.`);
 
+
+  // ---------- branching arcs, dynamic macro, modifiers, and sinks ----------
+  pool('macro.warn.crunch', `Quist sends a one-line memo: credit committees are pulling back lines across the street.
+Credit spreads are widening quietly. Marrick tells you to check your debt before the lenders do.
+Two syndicates pulled their term sheets this week. Borrowing room is about to shrink.
+Aldane Bank is reviewing leveraged accounts early. Cash is about to matter more than growth.
+Lenders are asking for fresh valuations before rolling credit. The easy cycle is ending.
+Credit officers are cutting limits quietly ahead of next quarter.`);
+  pool('macro.warn.rate_spike', `The central bank signals sharper rate hikes ahead. Debt service is about to bite.
+Bond yields jump twice in a week. Quist warns that floating lines will reset higher.
+Rate-sensitive stocks are wobbling as money tightens. Marrick notes the cost of carry.
+Bankers are repricing every facility on the street. Borrowers with thin margins will feel it first.
+Policy rates are moving up fast. Leverage that looked clever last year is turning expensive.
+Short rates are climbing fast and every floating loan is resetting up.`);
+  pool('macro.warn.sector_bust', `Order books in {sec} are thinning fast. Analysts cut forecasts across the sector.
+Margins in {sec} are cracking under excess capacity. A sector slump is building.
+Distributors in {sec} report stalled orders. Prices have not caught up to the slowdown yet.
+Marrick circles three {sec} names on the tape: "When a sector turns, the weak balance sheets go first."
+Credit desks are marking down {sec} collateral ahead of next quarter's numbers.
+Suppliers in {sec} report cancelled shipments across the board.`);
+  pool('macro.warn.liquidity_freeze', `Refinancing desks have gone quiet. Spreads on corporate paper just jumped.
+Nobody wants to underwrite new debt this month. Quist says the refinancing window is closing.
+Secondary markets are thin and bid-ask spreads are wide. Liquidity is draining out of the tape.
+Two mid-sized funds failed to roll their facilities. Cash on hand is the only sure buyer.
+Marrick leaves a clipping on your desk: refinancing walls are hitting levered funds this quarter.
+Debt desks are sitting on their hands until credit spreads settle.`);
+
+  pool('macro.hit.crunch', `Credit stops across the market. LTV limits compress and over-leveraged rivals scramble for cash.
+Banks shut the lending window. Borrowing limits fall sharply and weak funds begin forced sales.
+The credit crunch arrives in full. Lenders cut facilities and leveraged roll-ups start cracking.
+Credit dries up overnight. Collateral haircuts widen and every leveraged balance sheet is tested.
+Lending freezes across the street. Funds with cash have the table to themselves.
+The credit market locks up and every leveraged buyer pulls back.`);
+  pool('macro.hit.rate_spike', `Policy rates surge. Borrowing costs jump and bank covenants tighten across every facility.
+The tightening cycle bites hard. Floating rates climb and rate-sensitive holdings reprice lower.
+Interest costs spike across the market. Quist's committee tightens terms on all active lines.
+Money turns expensive overnight. High-leverage balance sheets bleed cash into debt service.
+Rates break higher. Debt that looked cheap now drags on every leveraged company.
+Borrowing costs jump sharply as the tightening cycle takes hold.`);
+  pool('macro.hit.sector_bust', `Contagion hits {sec}. Sector revenues stall and margins compress across every name in the group.
+The {sec} slump arrives. Earnings estimates drop and lenders mark down {sec} collateral.
+{sec} enters a sharp downturn. Weak operators face distress while cash buyers circle.
+A sector bust sweeps through {sec}. Growth slows and margins narrow for the next year.
+Demand in {sec} drops sharply. Companies in the sector face a long stretch of margin pressure.
+Earnings across {sec} slide as the downturn settles in.`);
+  pool('macro.hit.liquidity_freeze', `A refinancing wall hits the market. Credit spreads blow out and bank terms tighten sharply.
+Liquidity freezes across credit desks. Refinancing costs surge and distressed sellers appear.
+The refinancing window slams shut. Spreads widen and Quist tightens every covenant on the book.
+Funding dries up for leveraged buyers. Distressed blocks hit the tape at steep discounts.
+Market liquidity vanishes. Cash buyers name their price while levered funds scramble.
+Refinancing stops cold and cash buyers control the tape.`);
+
+  pool('arc.kest.raid1', `Aurelio Kest has quietly built a stake in {co} and is shopping a hostile bid to minority holders.
+Kest's brokers are calling shareholders of {co}. He wants to force you into a bidding war or a split.
+Word hits the tape that Kest is circling {co}. He smells either a cheap buyout or a chance to make you overpay.
+Kest sends a polite note: he likes {co} almost as much as you do, and his financing is lined up.
+Aurelio Kest opens a bear raid on {co}, testing whether you will defend it or take a quick exit.
+Kest sends his brokers into {co} to test your resolve and your wallet.`);
+  pool('arc.kest.raid2', `Kest calls after the dust settles on {co}. He wants to know whether this is a truce or a feud.
+The press is still writing about {co}. Kest offers a private meeting to divide the next sector.
+Kest sends a single line about {co}: "Expensive lesson, or useful partnership. Your choice."
+After the clash over {co}, Kest tests whether you will share a future syndicate or stay rivals.
+Kest's desk reaches out following {co}. He respects a hard counter, and remembers a soft one.
+Kest writes after {co} closes, asking whether you want peace or another fight.`);
+
+  pool('arc.hale.accum1', `Verity Hale-Okoro has been quietly buying {co} below the disclosure threshold. Her model says it is mispriced.
+Hale Quant's filings show a growing toe-hold in {co}. She is building toward a pre-emptive tender.
+Hale-Okoro is accumulating {co} in small blocks. Move first, offer a joint bid, or let her set the price.
+Market makers flag steady institutional buying in {co} , it traces straight back to Hale Quant.
+Hale-Okoro tells you plainly at a conference: her model likes {co}, and she intends to own it.
+Hale Quant is quietly building a position in {co} before the street notices.`);
+  pool('arc.hale.accum2', `Hale-Okoro's model has repriced {co} and its peers. She asks if you want to compare notes or compete.
+After the move on {co}, Hale Quant adjusts its weights. Verity offers a clean terms sheet or a clean break.
+Hale-Okoro sends a two-page memo on {co}. She wastes no words: cooperate on pricing, or race her to the tape.
+The {co} trade put you on Hale Quant's radar. Verity proposes a formal rule of engagement.
+Hale-Okoro reviews the numbers from {co} and offers either a structured co-bid or open competition.
+Hale-Okoro sends a brief note after {co}: cooperate on the numbers or compete.`);
+  pool('arc.hale.quant2', `Hale-Okoro follows up on her earlier offer with a data-sharing proposal on mid-cap valuations.
+Verity Hale-Okoro offers to share sector screening signals in exchange for a standstill on her core targets.
+Hale Quant proposes a narrow research swap: her pricing discipline for your boardroom intelligence.
+Hale-Okoro checks in with a calm offer , trade valuation notes, or keep your books closed.
+Verity suggests a quiet pact on research: she values predictability above almost everything.
+Hale Quant offers a quiet data swap in return for clear lines on core targets.`);
+
+  pool('arc.lind.split1', `The Lindqvist brothers are fighting in public over {co}. Henrik wants to lever it; Soren wants to sell.
+A rift has opened between the Lindqvist brothers over {co}. One brother calls asking you to back his side.
+The Lindqvists cannot agree on {co}. You can back a boardroom bid, buy the cast-off stake, or stay out.
+Henrik and Soren Lindqvist are splitting their holdings, starting with {co}. Both want your capital on their side.
+The brothers' partnership is fracturing around {co}. A messy split means a discounted entry if you move now.
+The Lindqvist brothers are openly feuding over {co}, and both want a backer.`);
+  pool('arc.lind.split2', `The losing Lindqvist brother calls after the {co} split, loud and looking for a new backer.
+With {co} settled, the Lindqvist brothers are no longer bidding as one desk. One offers an alliance.
+Word from Stockholm: the {co} split left hard feelings. Soren asks if you want first look at their next sale.
+Following the {co} breakup, the Lindqvists' bankers are trimming their lines. One brother wants to deal.
+The brothers' split over {co} reshapes their fund. You can keep the door open or close it cleanly.
+The split over {co} leaves the brothers running two separate, smaller books.`);
+  pool('arc.lind.after', `In the wreckage of the Lindqvists' roll-up, lenders are auctioning off their remaining positions.
+The Lindqvist workout drags on. Their creditors offer you a clean look at the leftover assets.
+After the Lindqvist bust, their former brokers are looking for a steadier buyer on the street.
+The brothers are rebuilding smaller. One last settlement offer lands on your desk from their workout.
+The Lindqvist collapse left cheap paper across the market. You can pick through it or walk past.
+Creditors from the Lindqvist workout send one last sheet of leftover assets.`);
+
+  pool('arc.quist.review', `Teodor Quist summons you for an unscheduled credit committee review of your facility.
+Aldane Bank's credit committee is reviewing your track record on leverage, promises, and repayment.
+Quist lays your file on the mahogany table: "The committee wants to know how much room you actually deserve."
+Your annual facility review with Quist arrives early. Your past conduct sets the tone before you speak.
+Quist asks for a formal meeting on your borrowing line. Clean accounts earn room; bruised ones pay more.
+Aldane Bank calls your file in for a formal review of leverage and covenants.`);
+  pool('arc.quist.terms', `Quist delivers the committee's verdict: either a preferred credit line or tighter covenants for the next stretch.
+Aldane Bank's ruling is in. Quist slides a single sheet across the desk with your revised terms.
+Quist's committee has voted on your facility. Your reputation and payment history decided the margin.
+Teodor Quist closes the review with a clear offer , lock in the new line, or keep your debt small.
+The bank's decision lands on your desk. Quist reminds you that terms are earned before you need them.
+Quist hands over the committee ruling on your borrowing line.`);
+
+  pool('arc.farrow.tip', `Nell Farrow calls off the record: she has a draft on a rival's shaky debt and wants a quote.
+Farrow meets you for coffee with an unprinted story on street leverage. Feed it, stay neutral, or shut it down.
+The Ledger is running a piece on aggressive raiders. Farrow asks if you want to steer the angle off the record.
+Nell Farrow offers a trade: background colour on your rivals in exchange for a fair hearing on your own fund.
+Farrow has a tip about covenant breaches at a competing desk. Your comment could move the tape , and draw heat.
+Farrow asks for background on a rival fund whose debt is starting to creak.`);
+
+  pool('sink.compliance', `Annual fund compliance, audit, and regulatory filing fees come due: {amt}.
+Legal, audit, and competition-filing overhead for a fund of your size: {amt}.
+Your counsel submits the annual regulatory and compliance bill: {amt}.
+Audit and regulatory overhead scales with the fund: {amt} is paid from cash.
+Compliance and reporting costs for the year total {amt}.
+Annual compliance, legal, and audit charges settle at {amt}.`);
+  pool('sink.defence', `Rivals are large enough to circle your controlled companies. Advisers offer a {amt} defensive retainer for twelve months.
+With competing funds growing, your bankers propose a {amt} standstill and defence retainer to deter hostile bids.
+Your legal team recommends a {amt} defensive advisory retainer while rivals are active in your sectors.
+Hostile desks are sizing up your holdings. A {amt} defence retainer keeps them at bay for a year; refusing invites bids.
+Advisers warn that a fund your size draws raiders. Pay {amt} for a twelve-month defence shield, or save the cash and fight.
+Your advisers propose a {amt} defensive retainer to deter rival bids for a year.`);
+
+  pool('sink.defence.quist', `Big funds draw hostile bids. A retainer buys twelve months of calm.
+Once your name is on the tape, rivals test your fences. A retainer keeps them back.
+Advisers are cheaper than a hostile fight. Twelve months of cover is worth the cheque.
+Competing desks are watching your holdings. Pay for the shield or prepare to bid.
+A standstill retainer is dull insurance , until the week a rival calls.
+Quist reminds you that a visible fund draws raiders unless you pay for cover.`);
+  pool('sink.defence.paid', `You pay {amt} for a twelve-month defensive shield.
+{amt} goes to your advisers. Hostile desks look elsewhere for the year.
+You wire {amt} for defensive counsel. Your holdings are quieter for twelve months.
+The {amt} retainer is signed. Competing bidders back off for the year.
+You settle the {amt} defence bill. Twelve months of breathing room.
+You wire {amt} for twelve months of defensive advisory cover.`);
+  pool('knight.text', `The founder of {co} calls: "{rival} is circling us. I would rather sell to someone who will keep the lights on. Talk to my board before they do."
+The chair of {co} reaches out quietly: "{rival} has been calling our shareholders. Come meet the board before it turns hostile."
+An urgent call from {co}'s chief executive: "{rival} wants to break us up. If you can put a clean offer together, the board will listen."
+{co}'s founder sends word through a mutual banker: "{rival} is building a stake. We want a steadier owner on the table."
+Word from {co}'s boardroom: "{rival} is preparing a raid. They asked if you will step in as a white knight."
+The family behind {co} asks for a private meeting: "{rival} is sniffing around. Talk to our directors before they make a move."`);
   if (typeof module !== 'undefined' && module.exports) module.exports = V; else root.DealVoices = V;
 })(typeof window !== 'undefined' ? window : globalThis);

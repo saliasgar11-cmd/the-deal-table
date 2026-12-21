@@ -123,6 +123,8 @@
       if (legacy || (p.track != null && !fin(p.track))) p.track = s.t; else if (p.track === undefined) p.track = null;
       if (p.ctl && !validCtl(p.ctl)) delete p.ctl;
     }
+    if (s.sectorShock === undefined) s.sectorShock = null;
+    else if (s.sectorShock && (typeof s.sectorShock !== 'object' || typeof s.sectorShock.sec !== 'string' || !fin(s.sectorShock.until) || !fin(s.sectorShock.gDelta) || !fin(s.sectorShock.mDelta))) s.sectorShock = null;
     syncControl(s, 'loaded');
     return s;
   }
@@ -214,6 +216,7 @@
       bids: [], news: [], navHist: [], idx: 1000, idxHist: [], over: null, title: 'Analyst', mile: 0,
       disc: { dryGood: 0, dryMiss: 0, concLev: 0, consensusBuys: [], roundTrips: 0 },
       stats: { takeovers: 0, sold: 0, marginCalls: 0, divs: 0, lostBids: 0 },
+      sectorShock: null,
     };
     s.regLeft = 14 + Math.floor(rnd(s) * 16);
     for (let i = 0; i < 60; i++) s.cos.push(newCompany(s));
@@ -545,10 +548,13 @@
   // ---------- month end ----------
   function stepCompany(s, c, mkt) {
     const sec = SEC[c.sec], R = REG[s.reg];
+    const ss = (s.sectorShock && s.t < s.sectorShock.until && s.sectorShock.sec === c.sec) ? s.sectorShock : null;
+    const ssG = ss ? clamp(ss.gDelta || 0, -0.15, 0.1) : 0;
+    const ssM = ss ? clamp(ss.mDelta || 0, -0.25, 0.1) : 0;
     c.traded = 0;
-    c.rev *= Math.exp((c.growth + c.boost + R.g * sec.cyc + BASE_GROWTH + (controlled(s, c) ? stewardship(s) * clamp(Math.sqrt(STEW_SIZE / Math.max(mcap(c), 1)), STEW_MIN, 1) : 0)) / 12 + 0.01 * gauss(s));
+    c.rev *= Math.exp((c.growth + c.boost + R.g * sec.cyc + ssG + BASE_GROWTH + (controlled(s, c) ? stewardship(s) * clamp(Math.sqrt(STEW_SIZE / Math.max(mcap(c), 1)), STEW_MIN, 1) : 0)) / 12 + 0.01 * gauss(s));
     c.boost *= 0.97;
-    const target = c.baseMargin * (1 + 6 * R.g * sec.cyc);
+    const target = c.baseMargin * clamp(1 + 6 * R.g * sec.cyc + ssM, 0.4, 2);
     c.margin += 0.08 * (target - c.margin) + 0.002 * gauss(s);
     const e = earnings(s, c) / 12;
     let div = 0;
@@ -600,8 +606,14 @@
       const up = rnd(s) < 0.5; c.margin *= up ? 1.15 : 0.85; c.price = r2(c.price * (up ? 1.08 : 0.9));
       news(s, up ? 'good' : 'bad', c.name + (up ? ' beats forecasts on stronger margins.' : ' warns on profit. Margins are under pressure.'));
     } else if (k < 0.4) {
-      c.price = r2(c.price * 0.65); c.quality = Math.max(0.1, c.quality - 0.2); c.baseMargin *= 0.9;
-      news(s, 'bad', 'Auditors find accounting problems at ' + c.name + '. The shares fall by a third.');
+      const held = !!s.pos[c.tk], prudent = s.loan <= 0.55 * loanLimit(s) + 1e-9;
+      if (held && prudent && !c.auditWarn) {
+        c.auditWarn = s.t; c.price = r2(c.price * 0.92);
+        news(s, 'bad', 'Auditors flag accounting questions at ' + c.name + '. Shares slip 8%; a full restatement could follow.');
+      } else {
+        c.price = r2(c.price * 0.65); c.quality = Math.max(0.1, c.quality - 0.2); c.baseMargin *= 0.9; delete c.auditWarn;
+        news(s, 'bad', 'Auditors find accounting problems at ' + c.name + '. The shares fall by a third.');
+      }
     } else if (k < 0.6) {
       const sec = SEC[c.sec], up = rnd(s) < 0.4;
       s.cos.forEach(x => { if (x.sec === sec.id) x.baseMargin *= up ? 1.06 : 0.94; });
@@ -723,6 +735,7 @@
     syncControl(s);
     if (!s.deskMode) floorPrices(s);   // in the deal-table game the desk splits shares first and floors what is left
     s.t++;
+    if (s.sectorShock && s.t >= s.sectorShock.until) s.sectorShock = null;
     discipline(s, prev);
     const n = nav(s);
     s.navHist.push(r2(n)); s.idxHist.push(s.idx);

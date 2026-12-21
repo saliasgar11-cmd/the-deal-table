@@ -10,6 +10,27 @@
 
     // ---------- tuning ----------
     const CH_MONTHS = 24, CH_COUNT = 5, CRUNCH_AT = 48, STORY_GAP = 3, STORY_CHANCE = 0.6, MARRICK_UNTIL = 72;
+    const DRY_SPELL_CAP = 6, SEVERE_COOLDOWN = 4, PITY_OPEN_CAP = 8;
+    const MACRO_TYPES = ['crunch', 'rate_spike', 'sector_bust', 'liquidity_freeze'];
+    const BUST_SECTORS = ['IND', 'IND', 'TEC', 'PRP', 'CON', 'ENR'];
+    const SEC_NAMES = { TEC: 'Technology', BNK: 'Banking', ENR: 'Energy', IND: 'Industrials', CON: 'Consumer', HLT: 'Healthcare', PRP: 'Property', UTL: 'Utilities' };
+
+    const ARCS = {
+      kest_club:     { id: 'kest_club',     track: 'rival',     era: 'early', beats: ['kest-lunch', 'kest-favour', 'kest-last'] },
+      kest_raid:     { id: 'kest_raid',     track: 'rival',     era: 'mid',   beats: ['kest-raid-1', 'kest-raid-2'] },
+      hale_quant:    { id: 'hale_quant',    track: 'rival',     era: 'mid',   beats: ['hale-offer', 'hale-quant-2', 'hale-last'] },
+      hale_accum:    { id: 'hale_accum',    track: 'rival',     era: 'early', beats: ['hale-accum-1', 'hale-accum-2'] },
+      lind_rollup:   { id: 'lind_rollup',   track: 'rival',     era: 'early', beats: ['lind-roll', 'lind-fall', 'lind-after'] },
+      lind_split:    { id: 'lind_split',    track: 'rival',     era: 'mid',   beats: ['lind-split-1', 'lind-split-2'] },
+      marrick_path:  { id: 'marrick_path',  track: 'character', era: 'mid',   beats: ['marrick-changed', 'marrick-back'] },
+      quist_line:    { id: 'quist_line',    track: 'character', era: 'early', beats: ['quist-review', 'quist-terms'] },
+      farrow_press:  { id: 'farrow_press',  track: 'press_reg', era: 'early', beats: ['farrow-interview', 'farrow-layoffs', 'farrow-tip'] },
+      abara_watch:   { id: 'abara_watch',   track: 'press_reg', era: 'early', beats: ['abara-review'] },
+      brannock_mill: { id: 'brannock_mill', track: 'character', era: 'early', beats: ['brannock-1', 'brannock-crash', 'bran-kept', 'bran-broke'] },
+      macro_storm:   { id: 'macro_storm',   track: 'macro',     era: 'mid',   beats: ['macro-warn', 'macro-hit'] },
+    };
+    const ARC_BEAT_OWNER = {};
+    Object.keys(ARCS).forEach(aid => { ARCS[aid].beats.forEach(b => { ARC_BEAT_OWNER[b] = aid; }); });
     const HEAT_INQUIRY = 30, HEAT_HEARING = 70, HEAT_DECAY = 0.3, HEAT_TAKEOVER = 5, HEAT_SECTOR = 0.2, INQUIRY_GAP = 10;
     const REL_MIN = -6, REL_MAX = 6;
 
@@ -45,6 +66,129 @@
       d.riv = { kest: 28, hale: 24, lind: 32 }; d.lindBust = false; d.kinds = {};
       d.mem = { cuts: 0, bluffs: 0, bluffsBy: { kest: 0, hale: 0, lind: 0 }, walks: 0, recaps: 0, leaks: 0, overpaid: 0, calls: 0, sold: { hale: 0, kest: 0 }, duelsVs: { kest: 0, hale: 0, lind: 0 } };
       d.stats.vowsKept = 0;
+      d.arcs = draftArcs(s);
+      d.macro = draftMacro(s);
+      d.chMeta = buildInitialChMeta(d.macro, d.arcs);
+      d.director = { tension: 0.15, phase: 'calm', lastDecisionT: 0, lastSevereT: -99, pityOpenT: 0 };
+      d.mods = { bankTight: null, rivalAggro: null, heatDrift: null, sectorHit: null };
+      d.sinks = { lastCompliance: -99, lastDefence: -99, totalPaid: 0 };
+    }
+    function draftArcs(s) {
+      const rivalPool = ['kest_club', 'kest_raid', 'hale_quant', 'hale_accum', 'lind_rollup', 'lind_split'].slice();
+      const charPool = ['brannock_mill', 'marrick_path', 'quist_line'].slice();
+      const pressPool = ['farrow_press', 'abara_watch'].slice();
+      const take = (arr, n) => {
+        const out = [];
+        for (let i = 0; i < n && arr.length; i++) {
+          const idx = Math.floor(E.rnd(s) * arr.length);
+          out.push(arr.splice(idx, 1)[0]);
+        }
+        return out;
+      };
+      const plan = ['macro_storm'].concat(take(rivalPool, 2), take(charPool, 2), take(pressPool, 1));
+      return { plan: plan, active: {}, done: {} };
+    }
+    function draftMacro(s) {
+      const primary = MACRO_TYPES[Math.floor(E.rnd(s) * MACRO_TYPES.length)];
+      const primaryAt = 32 + Math.floor(E.rnd(s) * 43); // [32, 74]
+      const others = MACRO_TYPES.filter(m => m !== primary);
+      const hasSec = E.rnd(s) < 0.35;
+      const secondary = hasSec ? others[Math.floor(E.rnd(s) * others.length)] : null;
+      const secondaryAt = hasSec ? 76 + Math.floor(E.rnd(s) * 29) : null; // [76, 104]
+      const sector = BUST_SECTORS[Math.floor(E.rnd(s) * BUST_SECTORS.length)];
+      return { primary: primary, primaryAt: primaryAt, foreshadowed: false, triggered: false, triggeredAt: null, secondary: secondary, secondaryAt: secondaryAt, secondaryDone: false, sector: sector };
+    }
+    function buildInitialChMeta(macro, arcs) {
+      const plan = (arcs && arcs.plan) || [];
+      const ch1Title = plan.indexOf('lind_rollup') >= 0 ? 'The Roll-Up' : macro.primary === 'rate_spike' ? 'Easy Money' : 'The Boom';
+      const ch2Map = {
+        crunch: { title: 'The Crunch', blurb: 'The credit stops. Who is still standing?' },
+        rate_spike: { title: 'The Rate Squeeze', blurb: 'Money turns dear and covenants bite.' },
+        sector_bust: { title: 'Sector Contagion', blurb: 'One industry cracks and pulls the tape down.' },
+        liquidity_freeze: { title: 'The Liquidity Wall', blurb: 'Refinancing stops. Cash names the price.' },
+      };
+      const c2 = ch2Map[macro.primary] || ch2Map.crunch;
+      const ch3Title = plan.indexOf('abara_watch') >= 0 ? 'The Inquiry' : plan.indexOf('kest_raid') >= 0 ? 'The Rival War' : 'The Hostile Years';
+      return [
+        { title: 'Small Change', years: 'Years 1 and 2', blurb: CHAPTERS[0].blurb, goalKey: 'ch0_start' },
+        { title: ch1Title, years: 'Years 3 and 4', blurb: CHAPTERS[1].blurb, goalKey: 'ch1_grow' },
+        { title: c2.title, years: 'Years 5 and 6', blurb: c2.blurb, goalKey: 'ch2_survive' },
+        { title: ch3Title, years: 'Years 7 and 8', blurb: CHAPTERS[3].blurb, goalKey: 'ch3_hold' },
+        { title: 'Last Deal', years: 'Years 9 and 10', blurb: CHAPTERS[4].blurb, goalKey: 'ch4_finish' },
+      ];
+    }
+    function chapterOf(s, ch) {
+      const idx = clamp(ch == null ? D(s).ch : ch, 0, CH_COUNT - 1);
+      const meta = s && s.desk && Array.isArray(s.desk.chMeta) && s.desk.chMeta[idx];
+      return meta && meta.title ? meta : CHAPTERS[idx];
+    }
+    // Deterministic upgrade for pre-update v3 saves: NEVER calls E.rnd(s) so s.rs stays untouched.
+    function upgrade(s) {
+      if (!s || !s.desk) return s;
+      const d = D(s), seed = (s.seed >>> 0) || 1;
+      if (!d.arcs || typeof d.arcs !== 'object') {
+        d.arcs = { plan: ['macro_storm', 'kest_club', 'lind_rollup', 'brannock_mill', 'marrick_path', 'farrow_press'], active: {}, done: {} };
+      } else {
+        if (!Array.isArray(d.arcs.plan)) d.arcs.plan = ['macro_storm', 'kest_club', 'brannock_mill', 'marrick_path', 'farrow_press'];
+        if (!d.arcs.active || typeof d.arcs.active !== 'object') d.arcs.active = {};
+        if (!d.arcs.done || typeof d.arcs.done !== 'object') d.arcs.done = {};
+      }
+      if (!d.macro || typeof d.macro !== 'object') {
+        const already = !!d.crunched || s.t >= CRUNCH_AT;
+        d.macro = {
+          primary: MACRO_TYPES[seed % MACRO_TYPES.length],
+          primaryAt: already ? Math.min(s.t, CRUNCH_AT) : 32 + (seed % 43),
+          foreshadowed: already,
+          triggered: already,
+          triggeredAt: already ? Math.min(s.t, CRUNCH_AT) : null,
+          secondary: null, secondaryAt: null, secondaryDone: false,
+          sector: BUST_SECTORS[seed % BUST_SECTORS.length]
+        };
+      }
+      if (!Array.isArray(d.chMeta) || d.chMeta.length !== CH_COUNT) {
+        d.chMeta = CHAPTERS.map((c, i) => ({ title: c.title, years: c.years, blurb: c.blurb, goalKey: ['ch0_start', 'ch1_grow', 'ch2_survive', 'ch3_hold', 'ch4_finish'][i] }));
+      }
+      if (!d.director || typeof d.director !== 'object') {
+        d.director = { tension: 0.2, phase: 'calm', lastDecisionT: s.t || 0, lastSevereT: -99, pityOpenT: s.t || 0 };
+      }
+      if (!d.mods || typeof d.mods !== 'object') {
+        d.mods = { bankTight: null, rivalAggro: null, heatDrift: null, sectorHit: null };
+      }
+      if (!d.sinks || typeof d.sinks !== 'object') {
+        d.sinks = { lastCompliance: -99, lastDefence: -99, totalPaid: 0 };
+      }
+      return s;
+    }
+    function setMod(s, key, val) {
+      const d = D(s); if (!d.mods) d.mods = { bankTight: null, rivalAggro: null, heatDrift: null, sectorHit: null };
+      d.mods[key] = val;
+    }
+    function getMod(s, key) {
+      const m = s && s.desk && s.desk.mods && s.desk.mods[key];
+      return (m && typeof m.until === 'number' && s.t < m.until) ? m : null;
+    }
+    function pruneMods(s) {
+      const d = D(s); if (!d.mods) return;
+      ['bankTight', 'rivalAggro', 'heatDrift', 'sectorHit'].forEach(k => {
+        if (d.mods[k] && s.t >= d.mods[k].until) d.mods[k] = null;
+      });
+    }
+    function noteDecision(s) {
+      const d = D(s); if (d.director) d.director.lastDecisionT = s.t;
+    }
+    function noteSevere(s) {
+      const d = D(s); if (d.director) d.director.lastSevereT = s.t;
+    }
+    function noteFairOpening(s) {
+      const d = D(s); if (d.director) d.director.pityOpenT = s.t;
+    }
+    function needsDecision(s) {
+      const dir = s && s.desk && s.desk.director;
+      return !!dir && (s.t - dir.lastDecisionT >= DRY_SPELL_CAP);
+    }
+    function needsPityOpening(s) {
+      const dir = s && s.desk && s.desk.director;
+      return !!dir && (s.t - dir.pityOpenT >= PITY_OPEN_CAP);
     }
     const has = (s, k) => !!D(s).flags[k];
     const flag = (s, k, v) => { D(s).flags[k] = v === undefined ? true : v; };
@@ -96,18 +240,75 @@
     function startChapter(s, ch) {
       const d = D(s); d.chNav[ch] = E.nav(s);
       if (ch === 1) {
-        const n = nav(s);
-        E.addCompany(s, { tk: 'BRAN', name: 'Brannock Steelworks', sec: 'IND', cap: clamp(0.8 * n, 25, 120), lev: 1.2, growth: 0.02, quality: 0.7, payout: 0.4, defence: 0.28 });
-        E.addCompany(s, { tk: 'NORD', name: 'Nordhal Logistics', sec: 'IND', cap: clamp(0.7 * n, 20, 90), lev: 5.5, growth: 0.09, quality: 0.35, boost: 0.05, payout: 0.1, defence: 0.02 });
+        const n = nav(s), plan = (d.arcs && d.arcs.plan) || [];
+        if (plan.indexOf('brannock_mill') >= 0) {
+          if (!E.co(s, 'BRAN')) E.addCompany(s, { tk: 'BRAN', name: 'Brannock Steelworks', sec: 'IND', cap: clamp(0.8 * n, 25, 120), lev: 1.2, growth: 0.02, quality: 0.7, payout: 0.4, defence: 0.28 });
+        } else {
+          if (!E.co(s, 'KELD')) E.addCompany(s, { tk: 'KELD', name: 'Keldon Precision', sec: 'IND', cap: clamp(0.8 * n, 25, 120), lev: 1.4, growth: 0.03, quality: 0.68, payout: 0.35, defence: 0.24 });
+        }
+        if (plan.indexOf('lind_rollup') >= 0) {
+          if (!E.co(s, 'NORD')) E.addCompany(s, { tk: 'NORD', name: 'Nordhal Logistics', sec: 'IND', cap: clamp(0.7 * n, 20, 90), lev: 5.5, growth: 0.09, quality: 0.35, boost: 0.05, payout: 0.1, defence: 0.02 });
+        } else {
+          if (!E.co(s, 'VARG')) E.addCompany(s, { tk: 'VARG', name: 'Varga Shipping', sec: 'IND', cap: clamp(0.7 * n, 20, 90), lev: 4.8, growth: 0.07, quality: 0.38, boost: 0.04, payout: 0.12, defence: 0.04 });
+        }
       }
       if (ch === 3) d.brokeAt3 = d.stats.vowsBroken;
     }
+    function applyShock(s, kind, mild) {
+      const d = D(s), dur = mild ? 4 : 7, sec = (d.macro && d.macro.sector) || 'IND';
+      if (!mild) { d.dry = s.loan < 0.1 * nav(s); if (d.dry) flag(s, 'stayed_dry'); }
+      if (kind === 'crunch') {
+        if (s.reg !== 'CRUNCH') { s.reg = 'CRUNCH'; s.regLeft = dur; }
+        if (!d.lindBust) { d.lindBust = true; d.riv.lind = Math.max(1, d.riv.lind * 0.5); }
+        setMod(s, 'bankTight', { v: mild ? 0.003 : 0.005, until: s.t + dur + 1, src: 'credit_crunch' });
+        setMod(s, 'rivalAggro', { v: mild ? 0.15 : 0.25, until: s.t + dur + 2, src: 'credit_crunch' });
+        E.news(s, 'macro', V.pick(s, 'macro.hit.crunch'));
+      } else if (kind === 'rate_spike') {
+        s.reg = 'RATE'; s.regLeft = mild ? 5 : 8;
+        s.rate = Math.max(s.rate, mild ? 0.060 : 0.068);
+        if (!d.lindBust) { d.lindBust = true; d.riv.lind = Math.max(1, d.riv.lind * 0.55); }
+        setMod(s, 'bankTight', { v: mild ? 0.004 : 0.006, until: s.t + (mild ? 6 : 10), src: 'rate_shock' });
+        setMod(s, 'rivalAggro', { v: mild ? 0.15 : 0.20, until: s.t + (mild ? 8 : 10), src: 'rate_shock' });
+        E.news(s, 'macro', V.pick(s, 'macro.hit.rate_spike'));
+      } else if (kind === 'sector_bust') {
+        s.reg = 'REC'; s.regLeft = dur;
+        s.sectorShock = { sec: sec, gDelta: mild ? -0.04 : -0.06, mDelta: mild ? -0.02 : -0.03, until: s.t + (mild ? 6 : 10) };
+        setMod(s, 'sectorHit', { sec: sec, v: mild ? -0.04 : -0.06, until: s.t + (mild ? 8 : 12), src: 'sector_bust' });
+        setMod(s, 'bankTight', { v: mild ? 0.003 : 0.004, until: s.t + dur, src: 'sector_bust' });
+        E.news(s, 'macro', V.pick(s, 'macro.hit.sector_bust', { sec: SEC_NAMES[sec] || sec }));
+      } else {
+        if (s.reg !== 'CRUNCH') { s.reg = 'CRUNCH'; s.regLeft = mild ? 5 : 6; }
+        s.spread = Math.max(s.spread, mild ? 0.038 : 0.045);
+        if (!d.lindBust) { d.lindBust = true; d.riv.lind = Math.max(1, d.riv.lind * 0.5); }
+        setMod(s, 'bankTight', { v: mild ? 0.004 : 0.006, until: s.t + (mild ? 6 : 8), src: 'liquidity_freeze' });
+        setMod(s, 'rivalAggro', { v: mild ? 0.20 : 0.30, until: s.t + (mild ? 7 : 10), src: 'liquidity_freeze' });
+        E.news(s, 'macro', V.pick(s, 'macro.hit.liquidity_freeze'));
+      }
+      noteSevere(s);
+    }
     function forceCrunch(s) {
-      if (s.t !== CRUNCH_AT - 1) return;
-      const d = D(s); if (d.crunched) return; d.crunched = true;
-      if (s.reg !== 'CRUNCH') { s.reg = 'CRUNCH'; s.regLeft = 10; }
-      d.dry = s.loan < 0.1 * nav(s); if (d.dry) flag(s, 'stayed_dry');
-      d.lindBust = true; d.riv.lind = Math.max(1, d.riv.lind * 0.5);
+      const d = D(s);
+      if (!d.macro) upgrade(s);
+      const m = d.macro;
+      if (!m.foreshadowed && !m.triggered && s.t >= m.primaryAt - 5) {
+        m.foreshadowed = true;
+        const sec = m.sector || 'IND';
+        E.news(s, 'macro', V.pick(s, 'macro.warn.' + m.primary, { sec: SEC_NAMES[sec] || sec }));
+      }
+      if (!m.triggered && s.t >= m.primaryAt) {
+        const recentSevere = d.director && (s.t - d.director.lastSevereT < SEVERE_COOLDOWN);
+        if (recentSevere && s.t < 74) { m.primaryAt = Math.min(74, s.t + 2); return; }
+        if ((s.reg === 'CRUNCH' || s.reg === 'REC') && s.regLeft >= 4 && s.t < 70) { m.primaryAt = Math.min(74, s.t + 5); return; }
+        m.triggered = true; m.triggeredAt = s.t; d.crunched = true;
+        applyShock(s, m.primary, false);
+        return;
+      }
+      if (m.secondary && !m.secondaryDone && m.secondaryAt != null && s.t >= m.secondaryAt) {
+        const recentSevere = d.director && (s.t - d.director.lastSevereT < SEVERE_COOLDOWN);
+        if (recentSevere && s.t < 104) { m.secondaryAt = Math.min(104, s.t + 2); return; }
+        m.secondaryDone = true;
+        applyShock(s, m.secondary, true);
+      }
     }
 
     // ---------- helpers for scenes ----------
@@ -159,7 +360,7 @@
       },
     });
     scene('open1', {
-      make: s => { const room = H.loanRoom(s), d = D(s), q = d.rel.quist; return build(s, 'open1', { kind: 'chapter', who: 'quist', title: 'Chapter 2: The Boom', dueIn: 5, def: 'dry', text: lines([
+      make: s => { const room = H.loanRoom(s), d = D(s), q = d.rel.quist; return build(s, 'open1', { kind: 'chapter', who: 'quist', title: 'Chapter 2: ' + chapterOf(s, 1).title, dueIn: 5, def: 'dry', text: lines([
         q >= 2 ? 'Quist comes down to the lobby himself this time. The marble is new, and he walks you past it without a word.' : q <= -1 ? 'The receptionist at Aldane Bank asks you to sign in twice. Quist does not come down to meet you.' : 'The bank has a new lobby, marble all the way up. Quist keeps you waiting eleven minutes.',
         V.standing(s, SHORT, d.rel), say('quist', 'Rates are low. Everyone I lend to is a genius. I find that suspicious.'),
         say('quist', 'Against your book I can lend ' + money(room) + ' today. I will lend it because it is my job. I would not borrow it.'),
@@ -184,7 +385,7 @@
     scene('open2', {
       make: s => {
         const d = D(s), dry = !!d.dry;
-        return build(s, 'open2', { kind: 'chapter', who: dry ? 'marrick' : 'quist', title: 'Chapter 3: The Crunch', dueIn: 4, def: dry ? 'wait' : 'repay', text: dry ? lines([
+        return build(s, 'open2', { kind: 'chapter', who: dry ? 'marrick' : 'quist', title: 'Chapter 3: ' + chapterOf(s, 2).title, dueIn: 4, def: dry ? 'wait' : 'repay', text: dry ? lines([
           'The cycle has turned. Prices are sliding and the lenders are running.', V.standing(s, SHORT, d.rel), say('marrick', 'You kept cash. Now spend it. Good companies are being sold by frightened people.'), say('marrick', 'You will be early. Everyone is. Buy anyway, in pieces.'), V.react(s, 'marrick')])
           : lines(['The cycle has turned. Quist calls before you have seen the screens.', V.standing(s, SHORT, d.rel), say('quist', 'Credit is shut. Your loan is ' + money(s.loan) + '. Your limit is now ' + money(E.loanLimit(s)) + '.'),
             d.mem.calls ? say('quist', 'My desk sold your shares once. My committee remembers. I cannot wait long.') : say('quist', 'I can wait if you give me a reason. I cannot wait long.'), V.react(s, 'quist')]),
@@ -230,22 +431,23 @@
     scene('open3', {
       make: s => {
         const held = pickTarget(s, { min: 30, held: true, reach: true }), t = held || pickTarget(s, { min: 30, reach: true });
-        if (!t) return build(s, 'open3', { kind: 'chapter', who: 'kest', title: 'Chapter 4: The Hostile Years', dueIn: 4, def: 'ignore', text: lines(['A bouquet arrives. The card says only: "I am coming for everything."', V.standing(s, SHORT, D(s).rel), say('kest', 'I used to like you. It costs me nothing to retire the feeling.'), say('marrick', 'I am stepping back from here on. You know what I would say.')]), opts: [opt('ignore', 'Keep your head down|Nothing changes.', 0)] });
+        if (!t) return build(s, 'open3', { kind: 'chapter', who: 'kest', title: 'Chapter 4: ' + chapterOf(s, 3).title, dueIn: 4, def: 'ignore', text: lines(['A bouquet arrives. The card says only: "I am coming for everything."', V.standing(s, SHORT, D(s).rel), say('kest', 'I used to like you. It costs me nothing to retire the feeling.'), say('marrick', 'I am stepping back from here on. You know what I would say.')]), opts: [opt('ignore', 'Keep your head down|Nothing changes.', 0)] });
         const px = r2(t.price * 1.18);
-        return build(s, 'open3', { kind: 'chapter', who: 'kest', tk: t.tk, title: 'Chapter 4: The Hostile Years', dueIn: 4, def: 'sell', data: { px: px, held: E.shares(s, t.tk) > 0 }, text: lines([
+        return build(s, 'open3', { kind: 'chapter', who: 'kest', tk: t.tk, title: 'Chapter 4: ' + chapterOf(s, 3).title, dueIn: 4, def: 'sell', data: { px: px, held: E.shares(s, t.tk) > 0 }, text: lines([
           'A bouquet arrives. The card says only: "I am coming for everything."',
           say('kest', t.name + ' first. I have tabled ' + px.toFixed(2) + ' a share.' + (E.shares(s, t.tk) > 0 ? ' You hold ' + Math.round(E.stake(s, t) * 100) + '% of it. Sell to me, or stop me.' : ' Stop me if you want it more.')),
           V.standing(s, SHORT, D(s).rel),
           V.react(s, 'kest') || (has(s, 'club_kest') ? say('kest', 'We were partners. I am reminding you of the balance.') : say('kest', 'I used to like you. It costs me nothing to retire the feeling.')),
           say('marrick', 'I am stepping back from here on. You know what I would say.')]),
-        opts: [opt('duel', 'Outbid him: bidding duel|Contest the offer round by round.', 2), opt('leak', 'Leak his backers to Farrow|Half the time his bid collapses. Heat +4. Kest -3.', 2), opt('sell', 'Sell to him at his price|You are paid out. Kest grows. Kest +1.', 0)] });
+        opts: [opt('duel', 'Outbid him: bidding duel|Contest the offer round by round.', 2), opt('leak', 'Leak his backers to Farrow|' + Math.round(clamp(0.45 + 0.003 * (s.rep - 50), 0.35, 0.65) * 100) + '% chance his bid collapses (scales with reputation). Heat +4, heat drift. Kest -3.', 2), opt('sell', 'Sell to him at his price|You are paid out. Kest grows. Kest +1.', 0)] });
       },
       can: (s, c, o) => { if (o === 'duel') { const t = E.co(s, c.tk); if (!t || H.blocked(s, t)) return 'You cannot bid for it.'; if (H.maxPx(s, t, 'max') < c.data.px * 1.03) return 'You cannot afford to top him.'; } if (o === 'leak' && D(s).mem.leaks >= 3) return 'Farrow has caught on.'; return null; },
       go: (s, c, o) => {
         flag(s, 'kest_war'); const t = E.co(s, c.tk);
         if (o === 'duel') { t.undist = t.undist > 0 ? t.undist : t.price; t.price = r2(c.data.px * 0.96); return H.startDuel(s, c.tk, 'Aurelio Kest', c.data.px); }
-        if (o === 'leak') { rel(s, 'kest', -3); heat(s, 4); D(s).mem.leaks++; rel(s, 'farrow', 1); dec(s, 'You leaked Kest\'s backers to the press.', 3);
-          if (E.rnd(s) < 0.5) { if (t) t.price = r2(t.price * 0.93); D(s).riv.kest *= 0.85; return { ok: true, msg: 'Farrow: "His backers are nervous." The bid collapses.', good: true }; }
+        if (o === 'leak') { rel(s, 'kest', -3); heat(s, 4); setMod(s, 'heatDrift', { v: 0.7, until: s.t + 10, src: 'press_leak' }); D(s).mem.leaks++; rel(s, 'farrow', 1); dec(s, 'You leaked Kest\'s backers to the press.', 3);
+          const pCollapse = clamp(0.45 + 0.003 * (s.rep - 50), 0.35, 0.65);
+          if (E.rnd(s) < pCollapse) { if (t) t.price = r2(t.price * 0.93); D(s).riv.kest *= 0.85; return { ok: true, msg: 'Farrow: "His backers are nervous." The bid collapses.', good: true }; }
           if (t) { const got = E.rivalTakesPrivate(s, c.tk, 'Aurelio Kest', c.data.px); return { ok: true, msg: 'The leak does not land. Kest takes the company. You are paid ' + money(got) + '.', bad: true }; } return { ok: true, msg: 'The leak does not land.' }; }
         if (o === 'ignore') return { ok: true, msg: 'Kest shrugs. He has time.' };
         if (t) { const got = E.rivalTakesPrivate(s, c.tk, 'Aurelio Kest', c.data.px); D(s).riv.kest *= 1.1; rel(s, 'kest', 1); D(s).mem.sold.kest++; dec(s, 'You let Kest have ' + t.name + '.', 2); return { ok: true, msg: 'Kest: "You are paid ' + money(got) + ' and out of my way."' }; }
@@ -409,9 +611,13 @@
     // ===== chapter 3 =====
     scene('lind-fall', {
       win: [49, 60], make: s => {
-        const n = E.co(s, 'NORD'), amt = r2(sz(s, 0.08, 0.5));
+        const n = E.co(s, 'NORD'), bt = getMod(s, 'bankTight'), sh = getMod(s, 'sectorHit');
+        const mult = (bt ? 1.15 : 1) * (sh && sh.sec === 'IND' ? 1.15 : 1);
+        const amt = r2(sz(s, 0.08 * mult, 0.5));
         if (n) n.price = r2(n.price * 0.6);
-        return build(s, 'lind-fall', { who: 'lind', tk: n ? 'NORD' : undefined, title: 'The Lindqvists fall', def: 'out', data: { amt: amt }, text: lines([
+        const modNote = bt ? 'Tight credit (' + bt.src.replace(/_/g, ' ') + ') raises their bridge cheque to ' + money(amt) + '.' : (sh && sh.sec === 'IND' ? 'Sector contagion in Industrials raises the bridge to ' + money(amt) + '.' : '');
+        return build(s, 'lind-fall', { who: 'lind', tk: n ? 'NORD' : undefined, title: 'The Lindqvists fall', def: 'out', data: { amt: amt, tight: !!bt }, text: lines([
+          modNote,
           'The Lindqvist brothers are not talking at the same time any more. Only one of them speaks.', say('lind', 'The banks are calling it all. Nordhal needs a bridge or it is over.'),
           n ? 'Nordhal now trades at ' + n.price.toFixed(2) + '. ' + (E.shares(s, 'NORD') > 0 ? 'You hold shares.' : 'You hold none.') : 'Nordhal has left the exchange.']),
         opts: [opt('bail', 'Bail them out (' + money(amt) + ')|Nordhal\'s debt falls. Lindqvists +3. They will not forget it.', 0), opt('sell', 'Sell your Nordhal and leave them|Cuts your loss. Lindqvists -1.', 1), opt('out', 'Stay out of it|Nothing changes.', 0)] });
@@ -426,9 +632,12 @@
     });
     scene('brannock-crash', {
       win: [52, 72], when: s => !!E.co(s, 'BRAN'), make: s => {
-        const b = E.co(s, 'BRAN'), own = E.controlled(s, b), amt = r2(sz(s, 0.06, 0.5));
+        const b = E.co(s, 'BRAN'), own = E.controlled(s, b), sh = getMod(s, 'sectorHit'), hitInd = !!(sh && sh.sec === 'IND');
+        const amt = r2(sz(s, hitInd ? 0.08 : 0.06, 0.5));
         if (own) { b.cash = Math.max(0, b.cash * 0.4); b.baseMargin *= 0.92; }
-        return build(s, 'brannock-crash', { who: 'brannock', tk: 'BRAN', title: 'The mill in the crash', def: own ? 'leave' : 'walk', dueIn: 4, data: { own: own, amt: amt }, text: lines([
+        const hitNote = hitInd ? 'Sector contagion in Industrials squeezes the mill harder (rescue cheque ' + money(amt) + ').' : '';
+        return build(s, 'brannock-crash', { who: 'brannock', tk: 'BRAN', title: 'The mill in the crash', def: own ? 'leave' : 'walk', dueIn: 4, data: { own: own, amt: amt, hitInd: hitInd }, text: lines([
+          hitNote,
           'Orders at Brannock Steelworks have halved. Ines Brannock stands at the mill-floor window.',
           own ? say('brannock', 'You own it now. I find out what your word is worth.') : say('brannock', 'The banks are calling. I have never asked a stranger for money.'), say('brannock', branRecord(s))]),
         opts: own ? [opt('faith', 'Keep faith: put in ' + money(amt) + ' of your own money|No cuts. Brannock +2, reputation +3.', 0), opt('cut', 'Cut a fifth of the workforce|Saves the mill. Breaks any word you gave. Reputation -3.', 2), opt('sell', 'Sell the mill|Cash now. She will not forgive it.', 1), opt('leave', 'Leave it|Nothing changes. She notices.', 0)]
@@ -588,6 +797,274 @@
       },
     });
 
+
+    // ===== additional branching arc scenes & late-game sinks =====
+    scene('kest-raid-1', {
+      win: [34, 88], when: s => !D(s).used['kest-raid-1'] && !!pickTarget(s, { min: 25, reach: true }),
+      make: s => {
+        const held = pickTarget(s, { min: 25, held: true, reach: true }), t = held || pickTarget(s, { min: 25, reach: true });
+        if (!t) return null;
+        const bt = getMod(s, 'bankTight'), px = r2(t.price * (bt ? 1.14 : 1.18));
+        const modNote = bt ? 'Tight credit (' + bt.src.replace(/_/g, ' ') + ') trims his bid financing to ' + px.toFixed(2) + '.' : '';
+        return build(s, 'kest-raid-1', { who: 'kest', tk: t.tk, title: 'Kest opens a bear raid', def: 'split', data: { px: px, held: E.shares(s, t.tk) > 0, tight: !!bt }, text: lines([
+          V.pick(s, 'arc.kest.raid1', { co: t.name }), modNote,
+          say('kest', 'I have ' + px.toFixed(2) + ' on the table for ' + t.name + '. Fight me for it, split it, or take the cheque.')]),
+        opts: [
+          opt('duel', 'Counter-duel for ' + t.name + '|Contest Kest round by round above ' + px.toFixed(2) + '.', 2),
+          opt('defend', 'White-knight defence|Buy a 6% block now. Kest -2, Reputation +2.', 1),
+          opt('split', 'Negotiate a truce and step aside|Costs nothing. Kest +1.', 0),
+        ] });
+      },
+      can: (s, c, o) => { const t = E.co(s, c.tk); if (o === 'duel' && (!t || H.blocked(s, t) || H.maxPx(s, t, 'max') < c.data.px * 1.03)) return 'You cannot afford to top him.'; if (o === 'defend' && s.cash < 0.8) return 'Not enough cash.'; return null; },
+      go: (s, c, o) => {
+        const t = E.co(s, c.tk); flag(s, 'kest_raid_done');
+        if (o === 'duel' && t) { t.undist = t.undist > 0 ? t.undist : t.price; t.price = r2(c.data.px * 0.96); rel(s, 'kest', -2); dec(s, 'You met Kest\'s bear raid on ' + t.name + ' head-on.', 3); return H.startDuel(s, c.tk, 'Aurelio Kest', c.data.px); }
+        if (o === 'defend' && t) { const sp = H.buyAmount(s, c.tk, 0.06 * nav(s)); t.defence = Math.min(0.45, t.defence + 0.08); rep(s, 2); rel(s, 'kest', -2); flag(s, 'kest_defended'); dec(s, 'You stepped in as white knight at ' + t.name + '.', 3); return { ok: true, msg: 'You put ' + money(sp) + ' into ' + t.name + ' and stiffen its board.', good: true }; }
+        rel(s, 'kest', 1); flag(s, 'kest_split'); return { ok: true, msg: 'Kest: "Sensible. We will divide the next one too."' };
+      },
+    });
+    scene('kest-raid-2', {
+      win: [58, 108], when: s => has(s, 'kest_raid_done') && !D(s).used['kest-raid-2'],
+      make: s => build(s, 'kest-raid-2', { who: 'kest', title: 'After the raid', def: 'cool', text: lines([
+        V.pick(s, 'arc.kest.raid2', { co: 'the last deal' }),
+        has(s, 'kest_defended') ? say('kest', 'You cost me a month. I respect a clean block.') : say('kest', 'No hard feelings. Only numbers.')]),
+      opts: [
+        opt('pact', 'Agree a non-aggression truce|Lowers rival pressure for a year. Kest +2, Heat +3.', 1),
+        opt('feud', 'Keep the feud open|Reputation +2. Kest -2, rivals stay sharp.', 2),
+        opt('cool', 'Leave it polite and uncommitted|Nothing changes.', 0),
+      ] }),
+      go: (s, c, o) => {
+        if (o === 'pact') { rel(s, 'kest', 2); heat(s, 3); setMod(s, 'rivalAggro', { v: -0.15, until: s.t + 12, src: 'kest_truce' }); return { ok: true, msg: 'Kest: "Twelve months of quiet. Do not waste them."' }; }
+        if (o === 'feud') { rel(s, 'kest', -2); rep(s, 2); setMod(s, 'rivalAggro', { v: 0.15, until: s.t + 12, src: 'kest_feud' }); return { ok: true, msg: 'Kest: "Good. I prefer clear enemies."' }; }
+        return { ok: true, msg: 'You shake hands and keep your own counsel.' };
+      },
+    });
+
+    scene('hale-accum-1', {
+      win: [18, 66], when: s => !D(s).used['hale-accum-1'] && !!pickTarget(s, { min: 25, max: 700, reach: true }),
+      make: s => {
+        const t = pickTarget(s, { min: 25, max: 700, reach: true }); if (!t) return null;
+        const px = r2(t.price * 1.12);
+        return build(s, 'hale-accum-1', { who: 'hale', tk: t.tk, title: 'Hale-Okoro builds a toe-hold', def: 'watch', data: { px: px }, text: lines([
+          V.pick(s, 'arc.hale.accum1', { co: t.name }),
+          say('hale', 'My model values ' + t.name + ' above the tape. Move first, co-invest, or let me price it.')]),
+        opts: [
+          opt('preempt', 'Pre-emptive board approach|Open a boardroom meeting for ' + t.name + '.', 2),
+          opt('joint', 'Take a 6% stake alongside her|Costs ~6% of net worth. Hale-Okoro +2.', 1),
+          opt('watch', 'Watch her move|Costs nothing. Hale-Okoro neutral.', 0),
+        ] });
+      },
+      can: (s, c, o) => { const t = E.co(s, c.tk); if (o === 'preempt') return !t ? 'No longer available.' : H.meetBlock(s, t); if (o === 'joint' && s.cash < 0.8) return 'Not enough cash.'; return null; },
+      go: (s, c, o) => {
+        const t = E.co(s, c.tk); flag(s, 'hale_accum_done');
+        if (o === 'preempt' && t) { rel(s, 'hale', -1); dec(s, 'You moved ahead of Hale-Okoro at ' + t.name + '.', 3); return H.startMeeting(s, c.tk, 'approach'); }
+        if (o === 'joint' && t) { const sp = H.buyAmount(s, c.tk, 0.06 * nav(s)); rel(s, 'hale', 2); flag(s, 'hale_joint'); dec(s, 'You co-invested with Hale-Okoro in ' + t.name + '.', 2); return { ok: true, msg: 'You put ' + money(sp) + ' alongside Hale Quant. "Clean execution."', good: true }; }
+        return { ok: true, msg: 'Hale-Okoro keeps buying in quiet blocks.' };
+      },
+    });
+    scene('hale-accum-2', {
+      win: [46, 98], when: s => has(s, 'hale_accum_done') && !D(s).used['hale-accum-2'],
+      make: s => build(s, 'hale-accum-2', { who: 'hale', title: 'Hale Quant reprices the sector', def: 'pass', text: lines([
+        V.pick(s, 'arc.hale.accum2', { co: 'the sector' }),
+        has(s, 'hale_joint') ? say('hale', 'Your sizing matched my model. I am offering a standstill in one sector.') : say('hale', 'Compete cleanly and we both make money.')]),
+      opts: [
+        opt('swap', 'Share screening notes|Reputation +2, Hale-Okoro +2. Slight heat +2.', 1),
+        opt('pass', 'Keep your own book|Nothing changes.', 0),
+      ] }),
+      go: (s, c, o) => {
+        if (o === 'swap') { rel(s, 'hale', 2); rep(s, 2); heat(s, 2); flag(s, 'hale_ally'); return { ok: true, msg: 'Hale-Okoro: "Logged. Expect fewer collisions from my desk."', good: true }; }
+        return { ok: true, msg: 'Hale-Okoro nods once and closes her folder.' };
+      },
+    });
+    scene('hale-quant-2', {
+      win: [66, 106], when: s => (has(s, 'sold_hale') || D(s).used['hale-offer']) && !D(s).used['hale-quant-2'],
+      make: s => build(s, 'hale-quant-2', { who: 'hale', title: 'Hale-Okoro\'s research pact', def: 'decline', text: lines([
+        V.pick(s, 'arc.hale.quant2'),
+        say('hale', 'Predictable counterparties lower my cost of capital. Are you one?')]),
+      opts: [
+        opt('agree', 'Agree to the research swap|Hale-Okoro +2, Reputation +2.', 1),
+        opt('decline', 'Decline politely|Costs nothing.', 0),
+      ] }),
+      go: (s, c, o) => {
+        if (o === 'agree') { rel(s, 'hale', 2); rep(s, 2); flag(s, 'hale_ally'); return { ok: true, msg: 'Hale-Okoro: "Efficient. You will see it in my bids."' }; }
+        return { ok: true, msg: 'Hale-Okoro: "Understood. Back to the tape."' };
+      },
+    });
+
+    scene('lind-split-1', {
+      win: [28, 76], when: s => !D(s).used['lind-split-1'] && (!!E.co(s, 'VARG') || !!pickTarget(s, { min: 20, max: 500, reach: true })),
+      make: s => {
+        const taken = H.activeTk(s); const t = (!taken['VARG'] && E.co(s, 'VARG')) || pickTarget(s, { min: 20, max: 500, reach: true }); if (!t) return null;
+        return build(s, 'lind-split-1', { who: 'lind', tk: t.tk, title: 'The Lindqvist brothers split', def: 'stay', text: lines([
+          V.pick(s, 'arc.lind.split1', { co: t.name }),
+          say('lind', 'Henrik wants more debt. Soren wants out. Pick a brother or buy the cast-off.')]),
+        opts: [
+          opt('board', 'Back Soren in the boardroom|Open a board meeting for ' + t.name + '.', 2),
+          opt('buy', 'Buy the cast-off block (~7% of net worth)|Discounted entry. Lindqvists +1.', 1),
+          opt('stay', 'Stay out of a family fight|Costs nothing.', 0),
+        ] });
+      },
+      can: (s, c, o) => { const t = E.co(s, c.tk); if (o === 'board') return !t ? 'No longer available.' : H.meetBlock(s, t); if (o === 'buy' && s.cash < 0.8) return 'Not enough cash.'; return null; },
+      go: (s, c, o) => {
+        const t = E.co(s, c.tk); flag(s, 'lind_split_done');
+        if (o === 'board' && t) { rel(s, 'lind', -1); dec(s, 'You stepped into the Lindqvist brothers\' split over ' + t.name + '.', 3); return H.startMeeting(s, c.tk, 'approach'); }
+        if (o === 'buy' && t) { t.price = r2(t.price * 0.94); const sp = H.buyAmount(s, c.tk, 0.07 * nav(s)); rel(s, 'lind', 1); flag(s, 'lind_castoff'); return { ok: true, msg: 'You pick up ' + money(sp) + ' of ' + t.name + ' at a 6% split discount.', good: true }; }
+        return { ok: true, msg: 'The brothers shout across the room without you.' };
+      },
+    });
+    scene('lind-split-2', {
+      win: [54, 102], when: s => has(s, 'lind_split_done') && !D(s).used['lind-split-2'],
+      make: s => build(s, 'lind-split-2', { who: 'lind', title: 'Two desks in Stockholm', def: 'pass', text: lines([
+        V.pick(s, 'arc.lind.split2', { co: 'their flagship' }),
+        say('lind', 'Soren is running a smaller, calmer book now. Henrik still loves leverage.')]),
+      opts: [
+        opt('ally', 'Give Soren first look on non-core sales|Lindqvists +2, Reputation +1.', 0),
+        opt('pass', 'Keep your distance|Nothing changes.', 0),
+      ] }),
+      go: (s, c, o) => {
+        if (o === 'ally') { rel(s, 'lind', 2); rep(s, 1); return { ok: true, msg: 'Soren: "You were the only adult in the room."' }; }
+        return { ok: true, msg: 'You let both brothers find their own bankers.' };
+      },
+    });
+    scene('lind-after', {
+      win: [64, 108], when: s => D(s).lindBust && D(s).used['lind-fall'] && !D(s).used['lind-after'],
+      make: s => build(s, 'lind-after', { who: 'lind', title: 'The Lindqvist workout', def: 'pass', text: lines([
+        V.pick(s, 'arc.lind.after'),
+        has(s, 'bailed_lind') ? say('lind', 'You lent when nobody else picked up the phone. Here is a quiet thank-you.') : say('lind', 'The creditors are clearing the last of our paper.')]),
+      opts: [
+        opt('fee', 'Collect the workout advisory fee|Small cash gain (~1.5% of net worth) if you helped; otherwise +1 Reputation.', 0),
+        opt('pass', 'Move on|Nothing changes.', 0),
+      ] }),
+      go: (s, c, o) => {
+        if (o === 'fee') {
+          if (has(s, 'bailed_lind')) { const got = r2(Math.min(2.0, sz(s, 0.015, 0.3))); s.cash += got; rel(s, 'lind', 1); return { ok: true, msg: 'The workout pays you ' + money(got) + ' in advisory fees.', good: true }; }
+          rep(s, 1); return { ok: true, msg: 'Creditors note your clean conduct during the workout.' };
+        }
+        return { ok: true, msg: 'You close the file on the brothers.' };
+      },
+    });
+
+    scene('quist-review', {
+      win: [20, 68], when: s => !D(s).used['quist-review'],
+      make: s => {
+        const bt = getMod(s, 'bankTight'), clean = !D(s).mem.calls && D(s).stats.vowsBroken === 0;
+        const modNote = bt ? 'Credit tightening (' + bt.src.replace(/_/g, ' ') + ') puts the committee on edge.' : '';
+        return build(s, 'quist-review', { who: 'quist', title: 'Aldane Bank credit committee', def: 'steady', data: { clean: clean, tight: !!bt }, text: lines([
+          V.pick(s, 'arc.quist.review'), modNote,
+          clean ? say('quist', 'Your file is clean so far. Keep it that way and the committee rewards you.') : say('quist', 'The committee has questions about your leverage and promises.')]),
+        opts: [
+          opt('open', 'Open your books to the committee|Reputation +2, Quist +2. Slight fee (0.4% of net worth).', 0),
+          opt('push', 'Push for a higher ceiling now|Quist -1, Heat +2. Tests the bank.', 2),
+          opt('steady', 'Submit the standard quarterly sheet|Costs nothing.', 0),
+        ] });
+      },
+      go: (s, c, o) => {
+        flag(s, 'quist_reviewed');
+        if (o === 'open') { const fee = r2(Math.min(0.8, sz(s, 0.004, 0.1))); pay(s, fee); rel(s, 'quist', 2); rep(s, 2); flag(s, 'quist_preferred'); return { ok: true, msg: 'Quist: "Transparent. I will remember that when the cycle turns."', good: true }; }
+        if (o === 'push') { rel(s, 'quist', -1); heat(s, 2); return { ok: true, msg: 'Quist: "Ambition is not collateral."' }; }
+        return { ok: true, msg: 'Quist files your quarterly sheet without comment.' };
+      },
+    });
+    scene('quist-terms', {
+      win: [52, 100], when: s => has(s, 'quist_reviewed') && !D(s).used['quist-terms'],
+      make: s => {
+        const pref = has(s, 'quist_preferred') && !D(s).mem.calls;
+        return build(s, 'quist-terms', { who: 'quist', title: pref ? 'The preferred line' : 'Tighter covenants', def: 'accept', data: { pref: pref }, text: lines([
+          V.pick(s, 'arc.quist.terms'),
+          pref ? say('quist', 'You kept your books clean. Aldane Bank is trimming your spread by a fifth of a point.') : say('quist', 'The committee wants tighter reporting until your leverage drops.')]),
+        opts: [
+          opt('accept', pref ? 'Sign the preferred line|Permanent -0.2% loan spread. Quist +1.' : 'Accept the reporting covenant|Quist +1, Reputation +1.', 0),
+          opt('repay', 'Pay down 25% of your loan now|Shows discipline. Quist +2.', 0),
+        ] });
+      },
+      can: (s, c, o) => (o === 'repay' && (s.loan < 0.5 || s.cash < 0.5) ? 'No loan or cash to pay down.' : null),
+      go: (s, c, o) => {
+        if (o === 'repay') { const p = Math.min(s.cash, s.loan * 0.25); E.repay(s, p); rel(s, 'quist', 2); rep(s, 1); return { ok: true, msg: 'You pay down ' + money(p) + '. Quist: "Noted."', good: true }; }
+        if (c.data.pref) { s.loanAdj = r3((s.loanAdj || 0) - 0.002); rel(s, 'quist', 1); flag(s, 'stayed_dry'); return { ok: true, msg: 'Quist signs the preferred sheet. Your borrowing rate drops 0.2%.', good: true }; }
+        rel(s, 'quist', 1); rep(s, 1); return { ok: true, msg: 'Quist: "Sensible. Keep the numbers clean."' };
+      },
+    });
+
+    scene('farrow-tip', {
+      win: [38, 92], when: s => !D(s).used['farrow-tip'],
+      make: s => build(s, 'farrow-tip', { who: 'farrow', title: 'Off the record with Farrow', def: 'decline', text: lines([
+        V.pick(s, 'arc.farrow.tip'),
+        say('farrow', 'Give me one verifiable fact on a rival\'s debt and I will keep your name out of the lead.')]),
+      opts: [
+        opt('leak', 'Feed her the rival\'s debt figures|Rival slows; Farrow +2, Heat +4 and heat drift for 10 months.', 2),
+        opt('access', 'Grant an on-the-record desk interview|Reputation +3, Farrow +1.', 0),
+        opt('decline', 'Decline to comment|Costs nothing.', 0),
+      ] }),
+      go: (s, c, o) => {
+        if (o === 'leak') { D(s).mem.leaks++; rel(s, 'farrow', 2); heat(s, 4); setMod(s, 'heatDrift', { v: 0.7, until: s.t + 10, src: 'farrow_leak' }); D(s).riv.kest *= 0.94; dec(s, 'You fed Farrow off-the-record debt figures on a rival.', 3); return { ok: true, msg: 'The Ledger runs the piece Tuesday. Rival financing slows, and Abara\'s desk clips the page.' }; }
+        if (o === 'access') { rep(s, 3); rel(s, 'farrow', 1); return { ok: true, msg: 'Farrow writes a sharp, fair column on your operating discipline.', good: true }; }
+        return { ok: true, msg: 'Farrow closes her notebook. "No comment is still a quote."' };
+      },
+    });
+
+    scene('macro-warn', {
+      win: [26, 72], when: s => D(s).macro && D(s).macro.foreshadowed && !D(s).macro.triggered && !D(s).used['macro-warn'],
+      make: s => {
+        const m = D(s).macro, sec = SEC_NAMES[m.sector || 'IND'] || 'Industrials';
+        return build(s, 'macro-warn', { who: 'quist', title: 'Storm on the tape', def: 'hold', text: lines([
+          V.pick(s, 'macro.warn.' + m.primary, { sec: sec }),
+          say('marrick', 'You cannot stop the weather. You can check your roof before it rains.')]),
+        opts: [
+          opt('trim', 'Pay down 30% of your loan now|Builds headroom before the shock hits. Quist +1.', 0),
+          opt('hold', 'Hold your positions and watch|Costs nothing.', 1),
+        ] });
+      },
+      can: (s, c, o) => (o === 'trim' && (s.loan < 0.5 || s.cash < 0.5) ? 'No loan or cash to pay down.' : null),
+      go: (s, c, o) => {
+        if (o === 'trim') { const p = Math.min(s.cash, s.loan * 0.3); E.repay(s, p); rel(s, 'quist', 1); return { ok: true, msg: 'You pay down ' + money(p) + ' ahead of the turn.', good: true }; }
+        return { ok: true, msg: 'Marrick: "Then watch the covenants."' };
+      },
+    });
+    scene('macro-hit', {
+      win: [32, 86], when: s => D(s).macro && D(s).macro.triggered && !D(s).used['macro-hit'],
+      make: s => {
+        const m = D(s).macro, sec = SEC_NAMES[m.sector || 'IND'] || 'Industrials';
+        return build(s, 'macro-hit', { who: 'marrick', title: 'The shock arrives', def: 'steady', text: lines([
+          V.pick(s, 'macro.hit.' + m.primary, { sec: sec }),
+          say('marrick', 'Every balance sheet is being graded today. Keep your nerve.')]),
+        opts: [
+          opt('hedge', 'Pay 1% of net worth for defensive counsel & liquidity review|Reputation +2, Heat -5.', 0),
+          opt('steady', 'Ride it out with cash on hand|Costs nothing.', 0),
+        ] });
+      },
+      go: (s, c, o) => {
+        if (o === 'hedge') { const cost = r2(Math.min(1.5, sz(s, 0.01, 0.2))); pay(s, cost); rep(s, 2); heat(s, -5); return { ok: true, msg: 'You spend ' + money(cost) + ' tightening governance through the storm.' }; }
+        return { ok: true, msg: 'You sit tight and wait for forced sellers.' };
+      },
+    });
+
+    scene('sink-defence', {
+      win: [56, 114], when: s => s.t >= 58 && mine(s).length >= 1 && Math.max(D(s).riv.kest, D(s).riv.hale, D(s).riv.lind) >= 48 && s.t - ((D(s).sinks && D(s).sinks.lastDefence) || -99) >= 36 && nav(s) >= 50,
+      make: s => {
+        const fee = r2(Math.min(2.5, Math.max(0.4, 0.01 * nav(s))));
+        return build(s, 'sink-defence', { who: 'quist', title: 'Defensive advisory retainer', def: 'refuse', data: { fee: fee }, text: lines([
+          V.pick(s, 'sink.defence', { amt: money(fee) }),
+          say('quist', V.pick(s, 'sink.defence.quist'))]),
+        opts: [
+          opt('pay', 'Pay the ' + money(fee) + ' defence retainer|Deters hostile rival bids for 12 months. Reputation +1.', 0),
+          opt('refuse', 'Save the cash and fight any bids|Costs nothing now. Rivals press harder for 12 months.', 1),
+        ] });
+      },
+      can: (s, c, o) => (o === 'pay' && s.cash < c.data.fee ? 'Not enough cash.' : null),
+      go: (s, c, o) => {
+        const d = D(s); if (d.sinks) d.sinks.lastDefence = s.t;
+        if (o === 'pay') {
+          const paid = pay(s, c.data.fee);
+          if (d.sinks) d.sinks.totalPaid = r2((d.sinks.totalPaid || 0) + paid);
+          rep(s, 1); setMod(s, 'rivalAggro', { v: -0.20, until: s.t + 12, src: 'defence_retainer' });
+          E.news(s, 'info', 'Defensive advisory retainer paid: ' + money(paid) + ' (12-month rival deterrence).');
+          return { ok: true, msg: V.pick(s, 'sink.defence.paid', { amt: money(paid) }), good: true };
+        }
+        setMod(s, 'rivalAggro', { v: 0.20, until: s.t + 12, src: 'undefended_fund' });
+        return { ok: true, msg: 'You keep your cash. Competing desks take note.' };
+      },
+    });
+
     // ---------- director ----------
     function ensureChapter(s) {
       const d = D(s), ch = chOf(s.t);
@@ -603,27 +1080,87 @@
     }
     function flagKind(s, c) { D(s).lastStory = s.t; }
     function pending(s) { return D(s).inbox.some(c => c.kind === 'story' || c.kind === 'chapter'); }
+    function director(s) {
+      const d = D(s); if (!d.director) upgrade(s);
+      const dir = d.director, n = Math.max(E.nav(s), 1), lim = Math.max(E.loanLimit(s), 1);
+      const cashShare = clamp(s.cash / n, 0, 1);
+      const levRatio = clamp(s.loan / lim, 0, 1.5);
+      const heatRatio = clamp(d.heat / 130, 0, 1);
+      const dd = d.hw > 0 ? clamp((d.hw - n) / d.hw, 0, 1) : 0;
+      const base0 = (s.navHist && s.navHist[0]) || 20;
+      const mom = clamp(Math.log(n / (base0 * Math.exp(0.021 * s.t))), -1, 1);
+      let maxSec = 0; E.SECTORS.forEach(x => { const sh = E.sectorShare(s, x.id); if (sh > maxSec) maxSec = sh; });
+      const dry = clamp((s.t - dir.lastDecisionT) / DRY_SPELL_CAP, 0, 1);
+      const streak = clamp((d.streak || 0) / 3, 0, 1);
+      const raw = 0.25 * levRatio + 0.20 * heatRatio + 0.20 * dd + 0.15 * Math.max(0, mom) + 0.10 * (1 - cashShare) + 0.10 * maxSec - 0.10 * streak + 0.05 * dry;
+      dir.tension = r3(clamp(raw, 0, 1));
+      if (s.t - dir.lastSevereT < SEVERE_COOLDOWN) dir.phase = 'relief';
+      else if (dir.tension >= 0.62 || s.reg === 'CRUNCH' || s.reg === 'REC') dir.phase = 'peak';
+      else if (dir.tension >= 0.28 || s.t >= 24) dir.phase = 'build';
+      else dir.phase = 'calm';
+      return dir;
+    }
+    const SEVERE_SCENES = { 'abara-hearing': 1, 'kest-raid-1': 1 };
+    function arcAllowed(s, id) {
+      const owner = ARC_BEAT_OWNER[id];
+      if (!owner) return true;
+      const plan = (D(s).arcs && D(s).arcs.plan) || [];
+      return plan.indexOf(owner) >= 0;
+    }
     function schedule(s) {
-      const d = D(s);
+      const d = D(s), dir = d.director || { phase: 'build', tension: 0.3 };
       if (pending(s) || s.t - d.lastStory < STORY_GAP) return false;
-      const ids = Object.keys(SC).filter(id => SC[id].win && !d.used[id] && s.t >= SC[id].win[0] && s.t <= SC[id].win[1] && (!SC[id].when || SC[id].when(s)));
+      const inRelief = dir.phase === 'relief';
+      const ids = Object.keys(SC).filter(id => {
+        const sc = SC[id];
+        if (!sc.win || d.used[id]) return false;
+        if (s.t < sc.win[0] || s.t > sc.win[1]) return false;
+        if (!arcAllowed(s, id)) return false;
+        if (inRelief && SEVERE_SCENES[id]) return false;
+        return !sc.when || sc.when(s);
+      });
       if (!ids.length) return false;
-      const urgent = ids.filter(id => SC[id].win[1] - s.t <= 4 || id === 'abara-hearing' || id === 'abara-inquiry');
-      if (!urgent.length && E.rnd(s) >= STORY_CHANCE) return false;
-      const pool = urgent.length ? urgent : ids; const id = pool[Math.floor(E.rnd(s) * pool.length)];
+      const urgent = ids.filter(id => SC[id].win[1] - s.t <= 4 || id === 'abara-hearing' || id === 'abara-inquiry' || id === 'macro-warn' || id === 'macro-hit');
+      const chance = clamp(STORY_CHANCE + (dir.phase === 'build' ? 0.10 : dir.phase === 'relief' ? -0.10 : 0), 0.35, 0.85);
+      if (!urgent.length && !needsDecision(s) && E.rnd(s) >= chance) return false;
+      const pool = urgent.length ? urgent : ids;
+      const id = pool[Math.floor(E.rnd(s) * pool.length)];
       const card = SC[id].make(s);
       if (!card) return false;
-      d.used[id] = 1; H.addCard(s, card); d.lastStory = s.t; return true;
+      if (id !== 'sink-defence') d.used[id] = 1;
+      const owner = ARC_BEAT_OWNER[id];
+      if (owner && d.arcs) { d.arcs.active[owner] = { beat: id, t: s.t }; }
+      H.addCard(s, card); d.lastStory = s.t; noteDecision(s);
+      if (id === 'abara-hearing') noteSevere(s);
+      return true;
+    }
+    function runComplianceSink(s) {
+      const d = D(s), n = E.nav(s);
+      if (s.t < 54 || n < 50) return;
+      if (!d.sinks) d.sinks = { lastCompliance: -99, lastDefence: -99, totalPaid: 0 };
+      if (s.t - d.sinks.lastCompliance < 24) return;
+      d.sinks.lastCompliance = s.t;
+      const fee = r2(Math.min(1.5, Math.max(0.25, 0.005 * n + 0.00008 * d.heat * n)));
+      const paid = pay(s, fee);
+      if (paid > 0) {
+        d.sinks.totalPaid = r2((d.sinks.totalPaid || 0) + paid);
+        E.news(s, 'info', V.pick(s, 'sink.compliance', { amt: money(paid) }));
+      }
     }
     function tick(s) {
       const d = D(s);
-      // regulator heat: concentration and slow cool-down
-      let add = -HEAT_DECAY; E.SECTORS.forEach(x => { const sh = E.sectorShare(s, x.id); if (sh > HEAT_SECTOR) add += (sh - HEAT_SECTOR) * 4; }); heat(s, add);
-      // margin calls are remembered
-      if (s.stats.marginCalls > d.lastCalls) { d.lastCalls = s.stats.marginCalls; d.mem.calls++; V.record(s, { k: 'margin' }); rel(s, 'quist', -2); dec(s, 'The bank sold your shares in a margin call.', 4); }
-      // rivals grow, loosely tracking you
+      if (!d.arcs || !d.director || !d.mods) upgrade(s);
+      pruneMods(s);
+      let add = -HEAT_DECAY;
+      const hd = getMod(s, 'heatDrift'); if (hd) add += clamp(hd.v, -1, 1.5);
+      if (getMod(s, 'bankTight') && d.heat >= 20) add += 0.35;
+      E.SECTORS.forEach(x => { const sh = E.sectorShare(s, x.id); if (sh > HEAT_SECTOR) add += (sh - HEAT_SECTOR) * 4; });
+      heat(s, add);
+      if (s.stats.marginCalls > d.lastCalls) { d.lastCalls = s.stats.marginCalls; d.mem.calls++; V.record(s, { k: 'margin' }); rel(s, 'quist', -2); dec(s, 'The bank sold your shares in a margin call.', 4); noteSevere(s); }
       const n = Math.max(E.nav(s), 1), edge = { kest: 0.05, hale: 0.045, lind: 0.07 };
       KEYS.slice(2, 5).forEach(k => { if (k === 'lind' && d.lindBust) { d.riv.lind = Math.max(1, d.riv.lind * (1 + 0.002 * E.gauss(s))); return; } const gr = clamp(edge[k] + 0.06 * clamp(Math.log(n / d.riv[k]), -1.2, 1.2) + 0.05 * E.gauss(s), -0.15, 0.4); d.riv[k] = Math.max(1, d.riv[k] * (1 + gr / 12)); });
+      runComplianceSink(s);
+      director(s);
       ensureChapter(s);
       return schedule(s);
     }
@@ -686,7 +1223,7 @@
       }
     }
     function onMeetEnd(s, sc, res) { const d = D(s); if (res === 'won') { heat(s, HEAT_TAKEOVER); const c = E.co(s, sc.tk); dec(s, 'The board of ' + (c ? c.name : 'a company') + ' backed you ' + sc.votes + ' to ' + (5 - sc.votes) + '.', 2); if (sc.threat) { heat(s, 3); } if (sc.tk === 'BRAN') { flag(s, 'bran_owned'); rel(s, 'brannock', 2); dec(s, 'You won over Ines Brannock\'s board on your record.', 5); } } else if (res === 'lost' && sc.tk === 'BRAN') { rel(s, 'brannock', -1); flag(s, 'bran_refused'); } }
-    function onVowBroken(s, c, kind) { heat(s, 4); const d = D(s); V.record(s, { k: 'broken', co: c.name, kind: kind }); dec(s, 'You broke your word at ' + c.name + ' (' + kind + ').', 5); if (c.tk === 'BRAN') { flag(s, 'broke_brannock'); rel(s, 'brannock', -6); } else rel(s, 'marrick', -1); }
+    function onVowBroken(s, c, kind) { heat(s, 4); setMod(s, 'heatDrift', { v: 0.5, until: s.t + 8, src: 'broken_vow' }); const d = D(s); V.record(s, { k: 'broken', co: c.name, kind: kind }); dec(s, 'You broke your word at ' + c.name + ' (' + kind + ').', 5); if (c.tk === 'BRAN') { flag(s, 'broke_brannock'); rel(s, 'brannock', -6); } else rel(s, 'marrick', -1); }
     function onVowKept(s, c, kind) { const d = D(s); V.record(s, { k: 'kept', co: c.name, kind: kind }); d.stats.vowsKept++; rep(s, 2); dec(s, 'You kept your word at ' + c.name + ' (' + kind + ').', 4); if (c.tk === 'BRAN') { flag(s, 'kept_brannock'); rel(s, 'brannock', 3); } else rel(s, 'marrick', 1); }
     function onCut(s, c) { const d = D(s); V.record(s, { k: 'layoff', co: c.name }); d.mem.cuts++; heat(s, 3); dec(s, 'You cut costs at ' + c.name + '. People lost jobs.', 3); }
     function onRecap(s, c) { const d = D(s); d.mem.recaps++; heat(s, 4); dec(s, 'You loaded ' + c.name + ' with debt to pay yourself.', 3); }
@@ -709,6 +1246,12 @@
       if (q >= 2 && !d.mem.calls) why(firstOr(s, 'q_paytime', 'Quist: "You pay on time. That is the whole of my sentiment."', ['kept']));
       // trust is worth money: a banker who knows you waives half the fee and loosens the covenant a little
       if (q >= 2) { sc.fee = r3(sc.fee * 0.5); sc.trig = r3(sc.trig + 0.02); why(firstOr(s, 'q_trust', 'Quist: "I know your signature. Half the fee and a little more air in the covenant."')); }
+      const bt = getMod(s, 'bankTight');
+      if (bt) {
+        const addAdj = clamp(bt.v, 0, 0.02), cutTrig = clamp(bt.v * 5, 0, 0.08);
+        sc.adj = r3(sc.adj + addAdj); sc.trig = r3(sc.trig - cutTrig);
+        why('Market tightening (' + bt.src.replace(/_/g, ' ') + ') adds ' + (addAdj * 100).toFixed(1) + '% to your rate and tightens the covenant.');
+      }
       sc.adj = Math.max(0.005, sc.adj); sc.trig = clamp(sc.trig, 1.05, 1.5);
     }
 
@@ -797,7 +1340,7 @@
     }
     function relations(s) { const d = D(s); return KEYS.map(k => ({ who: k, name: CAST[k].name, short: SHORT[k], role: CAST[k].role, rel: d.rel[k], mood: moodWord(d.rel[k]) })); }
 
-    return { CAST, KEYS, SHORT, CHAPTERS, ENDINGS, GOAL_NAV, SCENES: SC, init, goal, coach, tick, can, resolve, fuse, forceCrunch, endingOf, endingId, character, relations, people, profile,
+    return { CAST, KEYS, SHORT, CHAPTERS, ENDINGS, GOAL_NAV, SCENES: SC, ARCS, init, upgrade, chapterOf, getMod, setMod, noteDecision, noteSevere, noteFairOpening, needsDecision, needsPityOpening, director, goal, coach, tick, can, resolve, fuse, forceCrunch, endingOf, endingId, character, relations, people, profile,
       SHORT, onBluff, onDuelStart, onDuelEnd, onMeetStart, onMeetEnd, onVowBroken, onVowKept, onCut, onRecap, onThreat, onPaidLater, onMissedPayment, bankTerms, chOf, CH_MONTHS, ensure: ensureChapter, moodWord, has, rel, flag, heat, dec, RIVKEY };
   }
   if (typeof module !== 'undefined' && module.exports) module.exports = factory; else root.DeskStory = factory;

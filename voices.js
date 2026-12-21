@@ -354,13 +354,16 @@
   // ---------- memory of what you did ----------
   function record(s, ev) { // ev: { k, co, who?, chapter? }
     const d = s.desk; d.ev = d.ev || [];
-    ev.t = s.t; ev.ch = ev.ch == null ? Math.min(4, Math.floor(s.t / 24)) : ev.ch; d.ev.push(ev); if (d.ev.length > 80) d.ev.shift();
+    ev.t = s.t; ev.ch = ev.ch == null ? Math.min(4, Math.floor(s.t / 24)) : ev.ch;
+    if (d.chMeta && d.chMeta[ev.ch] && d.chMeta[ev.ch].title) ev.chTitle = d.chMeta[ev.ch].title;
+    d.ev.push(ev); if (d.ev.length > 80) d.ev.shift();
     return ev;
   }
   const chapRef = ev => 'chapter ' + (ev.ch + 1);
   const count = (s, k, who) => (s.desk.ev || []).filter(e => e.k === k && (!who || e.who === who)).length;
   function varsOf(s, ev, who) {
-    return { co: ev.co || 'a company', ch: chapRef(ev), title: CH_NAMES[ev.ch], n: count(s, ev.k, OWNED[ev.k] ? ev.who : null), who: ev.who ? NAMES[ev.who] || ev.who : 'a rival', yr: 1 + Math.floor(ev.t / 12) };
+    const chT = (ev && ev.chTitle) || (s && s.desk && s.desk.chMeta && s.desk.chMeta[ev.ch] && s.desk.chMeta[ev.ch].title) || CH_NAMES[ev.ch];
+    return { co: ev.co || 'a company', ch: chapRef(ev, s), title: chT, n: count(s, ev.k, OWNED[ev.k] ? ev.who : null), who: ev.who ? NAMES[ev.who] || ev.who : 'a rival', yr: 1 + Math.floor(ev.t / 12) };
   }
   // The most recent thing you did that this person cares about, in their voice. Never reuses a reference more than twice.
   function reactLine(s, who, opt) {
